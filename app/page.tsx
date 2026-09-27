@@ -14,9 +14,9 @@ const STOCK_COLORS: Record<StockStatus, string> = {
   preorder: "bg-yellow-100 text-yellow-800",
 };
 
-export default function HomePage() {
-  const db = getDb();
-  const listings = getAllListings(db);
+export default async function HomePage() {
+  const db = await getDb();
+  const listings = await getAllListings(db);
 
   return (
     <main className="mx-auto max-w-5xl p-6">

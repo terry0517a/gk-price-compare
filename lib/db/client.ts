@@ -1,8 +1,6 @@
-import Database from "better-sqlite3";
+import { createClient, type Client } from "@libsql/client";
 import fs from "node:fs";
 import path from "node:path";
-
-const DB_PATH = path.join(process.cwd(), "data", "gk.db");
 
 export type StockStatus = "in_stock" | "sold_out" | "preorder";
 
@@ -21,52 +19,73 @@ export interface StoredListing extends Listing {
   id: number;
 }
 
-export function createDb(dbPath: string): Database.Database {
-  if (dbPath !== ":memory:") {
-    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+export async function createDb(url: string, authToken?: string): Promise<Client> {
+  if (url.startsWith("file:")) {
+    const filePath = url.slice("file:".length);
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
   }
-  const database = new Database(dbPath);
+
+  const client = createClient({ url, authToken });
   const schema = fs.readFileSync(
     path.join(process.cwd(), "lib", "db", "schema.sql"),
     "utf-8",
   );
-  database.exec(schema);
-  return database;
+  await client.execute(schema);
+  return client;
 }
 
-let defaultDb: Database.Database | null = null;
+let defaultDb: Promise<Client> | null = null;
 
-export function getDb(): Database.Database {
+export function getDb(): Promise<Client> {
   if (!defaultDb) {
-    defaultDb = createDb(DB_PATH);
+    const url = process.env.TURSO_DATABASE_URL ?? "file:data/gk.db";
+    const authToken = process.env.TURSO_AUTH_TOKEN;
+    defaultDb = createDb(url, authToken);
   }
   return defaultDb;
 }
 
-export function upsertListing(database: Database.Database, listing: Listing): void {
-  database
-    .prepare(
-      `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at)
-       VALUES (@distributor, @name, @price, @currency, @stockStatus, @sourceUrl, @imageUrl, @scrapedAt)
-       ON CONFLICT(distributor, source_url) DO UPDATE SET
-         name = excluded.name,
-         price = excluded.price,
-         currency = excluded.currency,
-         stock_status = excluded.stock_status,
-         image_url = excluded.image_url,
-         scraped_at = excluded.scraped_at`,
-    )
-    .run(listing);
+export async function upsertListing(database: Client, listing: Listing): Promise<void> {
+  await database.execute({
+    sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at)
+          VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt)
+          ON CONFLICT(distributor, source_url) DO UPDATE SET
+            name = excluded.name,
+            price = excluded.price,
+            currency = excluded.currency,
+            stock_status = excluded.stock_status,
+            image_url = excluded.image_url,
+            scraped_at = excluded.scraped_at`,
+    args: {
+      distributor: listing.distributor,
+      name: listing.name,
+      price: listing.price,
+      currency: listing.currency,
+      stockStatus: listing.stockStatus,
+      sourceUrl: listing.sourceUrl,
+      imageUrl: listing.imageUrl,
+      scrapedAt: listing.scrapedAt,
+    },
+  });
 }
 
-export function getAllListings(database: Database.Database): StoredListing[] {
-  const rows = database
-    .prepare(
-      `SELECT id, distributor, name, price, currency, stock_status AS stockStatus,
-              source_url AS sourceUrl, image_url AS imageUrl, scraped_at AS scrapedAt
-       FROM listings
-       ORDER BY scraped_at DESC`,
-    )
-    .all();
-  return rows as StoredListing[];
+export async function getAllListings(database: Client): Promise<StoredListing[]> {
+  const result = await database.execute(
+    `SELECT id, distributor, name, price, currency, stock_status AS stockStatus,
+            source_url AS sourceUrl, image_url AS imageUrl, scraped_at AS scrapedAt
+     FROM listings
+     ORDER BY scraped_at DESC`,
+  );
+
+  return result.rows.map((row) => ({
+    id: Number(row.id),
+    distributor: String(row.distributor),
+    name: String(row.name),
+    price: Number(row.price),
+    currency: String(row.currency),
+    stockStatus: row.stockStatus as StockStatus,
+    sourceUrl: String(row.sourceUrl),
+    imageUrl: row.imageUrl === null ? null : String(row.imageUrl),
+    scrapedAt: String(row.scrapedAt),
+  }));
 }
