@@ -38,9 +38,13 @@ let defaultDb: Promise<Client> | null = null;
 
 export function getDb(): Promise<Client> {
   if (!defaultDb) {
-    const url = process.env.TURSO_DATABASE_URL ?? "file:data/gk.db";
-    const authToken = process.env.TURSO_AUTH_TOKEN;
+    const url = process.env.TURSO_DATABASE_URL?.trim() || "file:data/gk.db";
+    const authToken = process.env.TURSO_AUTH_TOKEN?.trim() || undefined;
     defaultDb = createDb(url, authToken);
+    // 失敗的 Promise 不能快取，否則一次暫時性斷線會讓之後每個請求都永久失敗
+    defaultDb.catch(() => {
+      defaultDb = null;
+    });
   }
   return defaultDb;
 }
