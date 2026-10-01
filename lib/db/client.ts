@@ -38,8 +38,9 @@ let defaultDb: Promise<Client> | null = null;
 
 export function getDb(): Promise<Client> {
   if (!defaultDb) {
-    const url = process.env.TURSO_DATABASE_URL?.trim() || "file:data/gk.db";
-    const authToken = process.env.TURSO_AUTH_TOKEN?.trim() || undefined;
+    // 環境變數值可能在貼上時夾帶換行/空白（URL 和 JWT token 本身不含空白），一律清除
+    const url = process.env.TURSO_DATABASE_URL?.replace(/\s+/g, "") || "file:data/gk.db";
+    const authToken = process.env.TURSO_AUTH_TOKEN?.replace(/\s+/g, "") || undefined;
     defaultDb = createDb(url, authToken);
     // 失敗的 Promise 不能快取，否則一次暫時性斷線會讓之後每個請求都永久失敗
     defaultDb.catch(() => {
