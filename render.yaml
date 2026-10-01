@@ -3,6 +3,7 @@ services:
     name: gk-price-compare
     runtime: node
     plan: free
+    region: singapore
     buildCommand: npm ci && npm run build
     startCommand: npm start
     envVars:
