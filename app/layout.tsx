@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "GK 代理商比價",
-  description: "比較多家 GK 代理商的商品價格與庫存",
+  title: "GK PRICE RADAR｜GK 代理商比價",
+  description: "一站比較多家 GK 代理商的商品價格與庫存",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

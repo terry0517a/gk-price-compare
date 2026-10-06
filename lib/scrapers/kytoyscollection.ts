@@ -1,4 +1,5 @@
 import * as cheerio from "cheerio";
+import type { ScrapedProduct } from "./types";
 
 const BASE_URL = "https://kytoyscollection.easy.co";
 
@@ -16,13 +17,6 @@ export function extractProductUrls(html: string): string[] {
   return [...urls];
 }
 
-export interface ScrapedProduct {
-  name: string;
-  price: number;
-  stockStatus: "in_stock" | "sold_out";
-  imageUrl: string | null;
-}
-
 export function parseProductPage(html: string): ScrapedProduct {
   const match = html.match(/product:\s*(\{[\s\S]*?\}),\s*onVariantSelected/);
   if (!match) {
@@ -31,13 +25,23 @@ export function parseProductPage(html: string): ScrapedProduct {
 
   const data = JSON.parse(match[1]);
   const available = Boolean(data.available);
+  const name: string = data.name;
   const imageUrl: string | null =
     data.variants?.[0]?.featured_image?.img_url ?? null;
 
+  let stockStatus: ScrapedProduct["stockStatus"];
+  if (!available) {
+    stockStatus = "sold_out";
+  } else if (name.includes("預購")) {
+    stockStatus = "preorder";
+  } else {
+    stockStatus = "in_stock";
+  }
+
   return {
-    name: data.name,
+    name,
     price: Number(data.price),
-    stockStatus: available ? "in_stock" : "sold_out",
+    stockStatus,
     imageUrl,
   };
 }
