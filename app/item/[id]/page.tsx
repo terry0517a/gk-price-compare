@@ -80,7 +80,7 @@ export default async function ItemPage({ params }: PageProps) {
             href={listing.sourceUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="glass glass-hover mt-6 inline-block rounded-xl border-sky-400/40 px-6 py-3 text-center text-sm font-medium text-sky-200"
+            className="glass glass-hover mt-6 inline-block w-full rounded-xl border-sky-400/40 px-6 py-3.5 text-center text-sm font-medium text-sky-200 shadow-[0_0_16px_rgba(56,189,248,0.12)] sm:w-auto sm:py-3"
           >
             前往 {distributorLabel(listing.distributor)} 購買 ↗
           </a>
