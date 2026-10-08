@@ -4,18 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { StockStatus, StoredListing } from "@/lib/db/client";
 import { distributorLabel } from "@/lib/distributors";
-
-const STOCK_LABELS: Record<StockStatus, string> = {
-  in_stock: "現貨",
-  sold_out: "售完",
-  preorder: "預購",
-};
-
-const STOCK_STYLES: Record<StockStatus, string> = {
-  in_stock: "border-emerald-400/40 bg-emerald-400/10 text-emerald-300",
-  sold_out: "border-slate-500/40 bg-slate-500/10 text-slate-400",
-  preorder: "border-amber-400/40 bg-amber-400/10 text-amber-300",
-};
+import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
 
 const DISTRIBUTOR_STYLES: Record<string, string> = {
   kytoyscollection: "border-sky-400/40 bg-sky-400/10 text-sky-300",

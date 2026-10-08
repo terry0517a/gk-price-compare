@@ -85,14 +85,18 @@ export interface ScrapeSummary {
   enrichment?: { enriched: number; matchPairs: number } | { error: string };
 }
 
-// 對全部 listings 回填作品/成人標記，並全量重建跨代理商配對表
+// 對全部 listings 回填作品/成人標記（只寫入有變動的列），並全量重建跨代理商配對表。
+// 新抓的商品在 upsert 時就帶好標記，這裡主要處理字典更新後的舊資料。
 export async function enrichAndMatch(
   db: Client,
 ): Promise<{ enriched: number; matchPairs: number }> {
   const listings = await getAllListings(db);
 
-  for (const l of listings) {
-    await updateListingEnrichment(db, l.id, detectSeries(l.name), isAdult(l.name));
+  const changed = listings
+    .map((l) => ({ id: l.id, series: detectSeries(l.name), adult: isAdult(l.name), prev: l }))
+    .filter((u) => u.series !== u.prev.series || u.adult !== u.prev.isAdult);
+  for (const u of changed) {
+    await updateListingEnrichment(db, u.id, u.series, u.adult);
   }
 
   const pairs = computeMatches(
@@ -100,7 +104,7 @@ export async function enrichAndMatch(
   );
   await replaceAllMatches(db, pairs);
 
-  return { enriched: listings.length, matchPairs: pairs.length };
+  return { enriched: changed.length, matchPairs: pairs.length };
 }
 
 export async function runScrape(limit?: number): Promise<ScrapeSummary> {
@@ -143,9 +147,10 @@ export async function runScrape(limit?: number): Promise<ScrapeSummary> {
           sourceUrl: url,
           imageUrl: product.imageUrl,
           scrapedAt: new Date().toISOString(),
-          // enrichment 於 runScrape 結尾統一回填（見 enrichAndMatch）
-          series: null,
-          isAdult: false,
+          // upsert 時就帶好標記，避免重抓把舊標記清掉後 enrichAndMatch 失敗時
+          // 成人商品短暫（或長期）出現在首頁
+          series: detectSeries(product.name),
+          isAdult: isAdult(product.name),
         });
         success++;
         items.push({

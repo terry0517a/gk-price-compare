@@ -166,17 +166,23 @@ export async function updateListingEnrichment(
   });
 }
 
+// 每個 INSERT 塞多列，避免幾千組配對變成幾千條語句（遠端 Turso 會非常慢）
+const MATCH_INSERT_CHUNK = 100;
+
 export async function replaceAllMatches(
   database: Client,
   pairs: { listingId: number; matchedListingId: number; score: number }[],
 ): Promise<void> {
-  const statements = [
-    { sql: "DELETE FROM listing_matches", args: {} },
-    ...pairs.map((p) => ({
-      sql: `INSERT OR REPLACE INTO listing_matches (listing_id, matched_listing_id, score)
-            VALUES (:listingId, :matchedListingId, :score)`,
-      args: { listingId: p.listingId, matchedListingId: p.matchedListingId, score: p.score },
-    })),
+  const statements: { sql: string; args: (number | string)[] }[] = [
+    { sql: "DELETE FROM listing_matches", args: [] },
   ];
+  for (let i = 0; i < pairs.length; i += MATCH_INSERT_CHUNK) {
+    const chunk = pairs.slice(i, i + MATCH_INSERT_CHUNK);
+    statements.push({
+      sql: `INSERT OR REPLACE INTO listing_matches (listing_id, matched_listing_id, score)
+            VALUES ${chunk.map(() => "(?, ?, ?)").join(", ")}`,
+      args: chunk.flatMap((p) => [p.listingId, p.matchedListingId, p.score]),
+    });
+  }
   await database.batch(statements, "write");
 }
