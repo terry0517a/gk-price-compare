@@ -5,7 +5,11 @@ import AdultGate from "./adult-gate";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "成人專區（18+）｜GK PRICE RADAR" };
+export const metadata = {
+  title: "成人專區（18+）｜GK PRICE RADAR",
+  // 18+ 內容不給搜尋引擎收錄
+  robots: { index: false, follow: false },
+};
 
 export default async function AdultPage() {
   const db = await getDb();

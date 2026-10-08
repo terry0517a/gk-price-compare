@@ -80,18 +80,30 @@ export function isAdult(name: string): boolean {
 }
 
 // Dice 係數：2×交集 / (|A|+|B|)
+function dice(shared: number, lenA: number, lenB: number): number {
+  return (2 * shared) / (lenA + lenB);
+}
+
 export function similarity(a: string[], b: string[]): number {
   if (a.length === 0 || b.length === 0) return 0;
   const setB = new Set(b);
   const shared = a.filter((t) => setB.has(t)).length;
-  return (2 * shared) / (a.length + b.length);
+  return dice(shared, a.length, b.length);
 }
 
 const MIN_SHARED_TOKENS = 2;
 const MIN_SCORE = 0.3;
 
+// 比例詞（1/6、1/4…）太常見，不能當成「兩個商品是同款」的證據
+function isScaleToken(token: string): boolean {
+  return /^\d+\/\d+$/.test(token);
+}
+
 export function computeMatches(listings: MatchInput[]): MatchPair[] {
-  const tokenized = listings.map((l) => ({ ...l, tokens: extractTokens(l.name) }));
+  const tokenized = listings.map((l) => {
+    const tokens = extractTokens(l.name);
+    return { ...l, tokens, tokenSet: new Set(tokens) };
+  });
 
   // 倒排索引：token → 擁有它的 listings，避免全量兩兩比較
   const index = new Map<string, number[]>();
@@ -117,10 +129,16 @@ export function computeMatches(listings: MatchInput[]): MatchPair[] {
         if (seen.has(key)) continue;
         seen.add(key);
 
-        const setB = new Set(b.tokens);
-        const shared = a.tokens.filter((t) => setB.has(t)).length;
-        if (shared < MIN_SHARED_TOKENS) continue;
-        const score = (2 * shared) / (a.tokens.length + b.tokens.length);
+        let shared = 0;
+        let sharedDistinctive = 0;
+        for (const t of a.tokens) {
+          if (b.tokenSet.has(t)) {
+            shared++;
+            if (!isScaleToken(t)) sharedDistinctive++;
+          }
+        }
+        if (sharedDistinctive < MIN_SHARED_TOKENS) continue;
+        const score = dice(shared, a.tokens.length, b.tokens.length);
         if (score < MIN_SCORE) continue;
 
         pairs.push({ listingId: a.id, matchedListingId: b.id, score });

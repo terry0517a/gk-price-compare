@@ -4,24 +4,13 @@ import {
   getDb,
   getListingById,
   getMatchesForListing,
-  type StockStatus,
   type StoredListing,
 } from "@/lib/db/client";
 import { distributorLabel } from "@/lib/distributors";
+import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
+import AdultGate from "../../adult/adult-gate";
 
 export const dynamic = "force-dynamic";
-
-const STOCK_LABELS: Record<StockStatus, string> = {
-  in_stock: "現貨",
-  sold_out: "售完",
-  preorder: "預購",
-};
-
-const STOCK_STYLES: Record<StockStatus, string> = {
-  in_stock: "border-emerald-400/40 bg-emerald-400/10 text-emerald-300",
-  sold_out: "border-slate-500/40 bg-slate-500/10 text-slate-400",
-  preorder: "border-amber-400/40 bg-amber-400/10 text-amber-300",
-};
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleString("zh-TW", { dateStyle: "short", timeStyle: "short" });
@@ -40,10 +29,13 @@ export default async function ItemPage({ params }: PageProps) {
   const listing = await getListingById(db, numericId);
   if (!listing) notFound();
 
-  const matches = await getMatchesForListing(db, numericId);
+  // 一般商品頁不帶出成人向的「可能同款」，避免繞過首頁的隱藏與 18+ 閘門
+  const matches = (await getMatchesForListing(db, numericId)).filter(
+    (m) => listing.isAdult || !m.isAdult,
+  );
   const lowestPrice = Math.min(listing.price, ...matches.map((m) => m.price));
 
-  return (
+  const page = (
     <main className="mx-auto max-w-5xl px-5 py-10">
       <Link href="/" className="font-mono text-xs text-sky-400/80 hover:text-sky-300">
         ← 返回列表
@@ -88,7 +80,7 @@ export default async function ItemPage({ params }: PageProps) {
             href={listing.sourceUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="glass glass-hover mt-6 inline-block rounded-xl border-sky-400/40 px-6 py-3 text-center text-sm font-medium text-sky-200"
+            className="glass glass-hover mt-6 inline-block w-full rounded-xl border-sky-400/40 px-6 py-3.5 text-center text-sm font-medium text-sky-200 shadow-[0_0_16px_rgba(56,189,248,0.12)] sm:w-auto sm:py-3"
           >
             前往 {distributorLabel(listing.distributor)} 購買 ↗
           </a>
@@ -145,4 +137,7 @@ export default async function ItemPage({ params }: PageProps) {
       </section>
     </main>
   );
+
+  // 成人向商品的詳情頁也要過 18+ 閘門，與 /adult 一致
+  return listing.isAdult ? <AdultGate>{page}</AdultGate> : page;
 }

@@ -4,18 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { StockStatus, StoredListing } from "@/lib/db/client";
 import { distributorLabel } from "@/lib/distributors";
-
-const STOCK_LABELS: Record<StockStatus, string> = {
-  in_stock: "現貨",
-  sold_out: "售完",
-  preorder: "預購",
-};
-
-const STOCK_STYLES: Record<StockStatus, string> = {
-  in_stock: "border-emerald-400/40 bg-emerald-400/10 text-emerald-300",
-  sold_out: "border-slate-500/40 bg-slate-500/10 text-slate-400",
-  preorder: "border-amber-400/40 bg-amber-400/10 text-amber-300",
-};
+import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
 
 const DISTRIBUTOR_STYLES: Record<string, string> = {
   kytoyscollection: "border-sky-400/40 bg-sky-400/10 text-sky-300",
@@ -36,10 +25,10 @@ function Chip({
     <button
       type="button"
       onClick={onClick}
-      className={`rounded-full border px-3 py-1 text-xs transition ${
+      className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs transition-all duration-200 active:scale-95 sm:py-1 ${
         active
-          ? "border-sky-400/60 bg-sky-400/15 text-sky-200"
-          : "border-slate-600/50 text-slate-400 hover:border-sky-400/40"
+          ? "border-sky-400/60 bg-sky-400/15 text-sky-200 shadow-[0_0_14px_rgba(56,189,248,0.25)]"
+          : "border-slate-600/50 text-slate-400 hover:border-sky-400/40 hover:text-sky-300 hover:shadow-[0_0_10px_rgba(56,189,248,0.15)]"
       }`}
     >
       {children}
@@ -84,11 +73,11 @@ export default function ListingsBrowser({ listings }: { listings: StoredListing[
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="搜尋商品名稱、角色、作品…（即時篩選）"
-          className="glass w-full rounded-xl px-4 py-2.5 text-sm text-slate-100 placeholder-slate-500 outline-none focus:border-sky-400/60"
+          className="glass w-full rounded-xl px-4 py-3 text-base text-slate-100 placeholder-slate-500 outline-none transition-shadow focus:border-sky-400/60 focus:shadow-[0_0_18px_rgba(56,189,248,0.18)] sm:py-2.5 sm:text-sm"
         />
 
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-[11px] uppercase tracking-widest text-slate-500">代理商</span>
+        <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
+          <span className="shrink-0 font-mono text-[11px] uppercase tracking-widest text-slate-500">代理商</span>
           <Chip active={!distributor} onClick={() => setDistributor("")}>全部</Chip>
           {distributors.map((id) => (
             <Chip key={id} active={distributor === id} onClick={() => setDistributor(id)}>
@@ -96,7 +85,7 @@ export default function ListingsBrowser({ listings }: { listings: StoredListing[
             </Chip>
           ))}
 
-          <span className="ml-3 font-mono text-[11px] uppercase tracking-widest text-slate-500">狀態</span>
+          <span className="ml-3 shrink-0 font-mono text-[11px] uppercase tracking-widest text-slate-500">狀態</span>
           <Chip active={!stock} onClick={() => setStock("")}>全部</Chip>
           {(Object.keys(STOCK_LABELS) as StockStatus[]).map((status) => (
             <Chip key={status} active={stock === status} onClick={() => setStock(status)}>
@@ -106,8 +95,8 @@ export default function ListingsBrowser({ listings }: { listings: StoredListing[
         </div>
 
         {seriesList.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[11px] uppercase tracking-widest text-slate-500">作品</span>
+          <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
+            <span className="shrink-0 font-mono text-[11px] uppercase tracking-widest text-slate-500">作品</span>
             <Chip active={!series} onClick={() => setSeries("")}>全部</Chip>
             {seriesList.map((name) => (
               <Chip key={name} active={series === name} onClick={() => setSeries(name)}>
@@ -129,8 +118,12 @@ export default function ListingsBrowser({ listings }: { listings: StoredListing[
             {filtered.length} / {listings.length} 筆
           </p>
           <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {filtered.map((listing) => (
-              <li key={listing.id} className="glass glass-hover group overflow-hidden rounded-2xl">
+            {filtered.map((listing, index) => (
+              <li
+                key={listing.id}
+                className="rise-in glass glass-hover group overflow-hidden rounded-2xl"
+                style={{ animationDelay: `${Math.min(index, 10) * 45}ms` }}
+              >
                 <Link href={`/item/${listing.id}`} className="block">
                   <div className="relative aspect-square overflow-hidden bg-slate-900/60">
                     {listing.imageUrl ? (

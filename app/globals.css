@@ -61,3 +61,168 @@ body {
     transparent
   );
 }
+
+/* ── 進場動畫 ───────────────────────────────── */
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.rise-in {
+  animation: rise-in 0.45s ease-out both;
+}
+
+/* ── 雷達掃描圈（呼應 PRICE RADAR）───────────── */
+
+@keyframes radar-sweep {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.radar {
+  position: absolute;
+  right: 3%;
+  top: -30px;
+  width: 300px;
+  height: 300px;
+  border-radius: 50%;
+  border: 1px solid rgba(56, 189, 248, 0.15);
+  background:
+    conic-gradient(from 0deg, rgba(56, 189, 248, 0.25), transparent 75deg),
+    repeating-radial-gradient(
+      circle at 50% 50%,
+      transparent 0 36px,
+      rgba(56, 189, 248, 0.1) 36px 37px
+    );
+  mask-image: radial-gradient(circle, black 50%, transparent 72%);
+  -webkit-mask-image: radial-gradient(circle, black 50%, transparent 72%);
+  animation: radar-sweep 8s linear infinite;
+  opacity: 0.55;
+}
+
+/* ── 背景光暈 ──────────────────────────────── */
+
+@keyframes drift {
+  to {
+    transform: translate(48px, 28px);
+  }
+}
+
+.orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(70px);
+}
+
+.orb-1 {
+  width: 320px;
+  height: 320px;
+  background: rgba(56, 189, 248, 0.16);
+  top: -90px;
+  left: 6%;
+  animation: drift 16s ease-in-out infinite alternate;
+}
+
+.orb-2 {
+  width: 280px;
+  height: 280px;
+  background: rgba(168, 85, 247, 0.14);
+  top: 40px;
+  right: 10%;
+  animation: drift 20s ease-in-out infinite alternate-reverse;
+}
+
+/* ── 背景 GK 雕像圖：羽化邊緣＋降飽和，像全息投影 ── */
+
+.backdrop-figure {
+  position: absolute;
+  aspect-ratio: 1;
+  object-fit: cover;
+  filter: saturate(0.55) brightness(0.75) contrast(1.05);
+  mask-image: radial-gradient(ellipse 48% 48% at 50% 50%, black 35%, transparent 72%);
+  -webkit-mask-image: radial-gradient(ellipse 48% 48% at 50% 50%, black 35%, transparent 72%);
+}
+
+.backdrop-figure-1 {
+  width: 280px;
+  right: 18%;
+  top: 30px;
+  opacity: 0.3;
+  transform: rotate(6deg);
+}
+
+.backdrop-figure-2 {
+  width: 220px;
+  right: 42%;
+  top: 150px;
+  opacity: 0.22;
+  transform: rotate(-8deg);
+}
+
+.backdrop-figure-3 {
+  width: 240px;
+  left: -20px;
+  top: 140px;
+  opacity: 0.18;
+  transform: rotate(-5deg);
+}
+
+@media (max-width: 640px) {
+  .backdrop-figure-2,
+  .backdrop-figure-3 {
+    display: none;
+  }
+  .backdrop-figure-1 {
+    width: 200px;
+    right: -36px;
+    opacity: 0.24;
+  }
+  .radar {
+    width: 200px;
+    height: 200px;
+    right: -20px;
+  }
+}
+
+/* ── 載入骨架 ──────────────────────────────── */
+
+@keyframes shimmer {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.skeleton {
+  border-radius: 0.75rem;
+  background: rgba(148, 163, 184, 0.09);
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+
+/* 篩選列在手機上單行滑動時隱藏捲軸 */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* 使用者偏好減少動態時全部關閉 */
+@media (prefers-reduced-motion: reduce) {
+  .rise-in,
+  .radar,
+  .orb,
+  .skeleton {
+    animation: none !important;
+  }
+  .glass-hover {
+    transition: none !important;
+  }
+}

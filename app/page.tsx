@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getDb, getAllListings } from "@/lib/db/client";
 import { DISTRIBUTOR_INFO, distributorLabel } from "@/lib/distributors";
 import ListingsBrowser from "./listings-browser";
+import HeroBackdrop from "./hero-backdrop";
 
 export const dynamic = "force-dynamic";
 
@@ -18,14 +19,25 @@ export default async function HomePage() {
       ).toLocaleString("zh-TW", { dateStyle: "short", timeStyle: "short" })
     : "—";
 
+  // 背景裝飾用的 GK 雕像圖：每家代理商各挑一張最新的
+  const backdropImages: string[] = [];
+  const usedDistributors = new Set<string>();
+  for (const l of visible) {
+    if (!l.imageUrl || usedDistributors.has(l.distributor)) continue;
+    usedDistributors.add(l.distributor);
+    backdropImages.push(l.imageUrl);
+    if (backdropImages.length === 3) break;
+  }
+
   return (
-    <main className="mx-auto max-w-7xl px-5 py-10">
+    <main className="relative mx-auto max-w-7xl px-4 py-10 sm:px-5">
+      <HeroBackdrop images={backdropImages} />
       <header className="mb-8">
         <div className="flex items-baseline gap-3">
           <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
             <span className="neon-text">GK PRICE RADAR</span>
           </h1>
-          <span className="font-mono text-xs tracking-[0.3em] text-sky-400/70">v0.3</span>
+          <span className="font-mono text-xs tracking-[0.3em] text-sky-400/70">v0.4</span>
         </div>
         <p className="mt-2 text-sm text-slate-400">
           GK 代理商比價雷達 — 一站掃描多家代理商的價格與庫存
