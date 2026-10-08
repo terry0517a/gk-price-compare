@@ -36,7 +36,22 @@ describe("toyer parseProductPage", () => {
 
     expect(product.name).toContain("神隱");
     expect(product.price).toBe(820);
-    expect(product.stockStatus).toBe("sold_out");
+    expect(product.stockStatus).toBe("preorder");
     expect(product.imageUrl).toMatch(/^https:\/\//);
+  });
+
+  it("marks 結單 items as sold_out even if the name also says 預購", () => {
+    // 以 parse 出的實際商品名為錨點替換，避免誤改 fixture 裡其他 JSON 的 name 欄位
+    const baseName = parseProductPage(productFixture).name;
+    const html = productFixture.replaceAll(baseName, `【預購已結單】${baseName}`);
+    expect(parseProductPage(html).stockStatus).toBe("sold_out");
+  });
+
+  it("marks items without 預購 and without OutOfStock as in_stock", () => {
+    const baseName = parseProductPage(productFixture).name;
+    const html = productFixture
+      .replaceAll(baseName, "現貨 可達鴨 寶可夢")
+      .replaceAll('"availability":"OutOfStock"', '"availability":"InStock"');
+    expect(parseProductPage(html).stockStatus).toBe("in_stock");
   });
 });
