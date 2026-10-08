@@ -13,10 +13,26 @@ export interface Listing {
   sourceUrl: string;
   imageUrl: string | null;
   scrapedAt: string;
+  series: string | null;
+  isAdult: boolean;
 }
 
 export interface StoredListing extends Listing {
   id: number;
+}
+
+// 既有資料庫補欄位（SQLite 沒有 ADD COLUMN IF NOT EXISTS）
+async function migrate(client: Client): Promise<void> {
+  const info = await client.execute("PRAGMA table_info(listings)");
+  const columns = new Set(info.rows.map((row) => String(row.name)));
+  if (!columns.has("series")) {
+    await client.execute("ALTER TABLE listings ADD COLUMN series TEXT");
+  }
+  if (!columns.has("is_adult")) {
+    await client.execute(
+      "ALTER TABLE listings ADD COLUMN is_adult INTEGER NOT NULL DEFAULT 0",
+    );
+  }
 }
 
 export async function createDb(url: string, authToken?: string): Promise<Client> {
@@ -30,7 +46,8 @@ export async function createDb(url: string, authToken?: string): Promise<Client>
     path.join(process.cwd(), "lib", "db", "schema.sql"),
     "utf-8",
   );
-  await client.execute(schema);
+  await client.executeMultiple(schema);
+  await migrate(client);
   return client;
 }
 
@@ -50,39 +67,12 @@ export function getDb(): Promise<Client> {
   return defaultDb;
 }
 
-export async function upsertListing(database: Client, listing: Listing): Promise<void> {
-  await database.execute({
-    sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at)
-          VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt)
-          ON CONFLICT(distributor, source_url) DO UPDATE SET
-            name = excluded.name,
-            price = excluded.price,
-            currency = excluded.currency,
-            stock_status = excluded.stock_status,
-            image_url = excluded.image_url,
-            scraped_at = excluded.scraped_at`,
-    args: {
-      distributor: listing.distributor,
-      name: listing.name,
-      price: listing.price,
-      currency: listing.currency,
-      stockStatus: listing.stockStatus,
-      sourceUrl: listing.sourceUrl,
-      imageUrl: listing.imageUrl,
-      scrapedAt: listing.scrapedAt,
-    },
-  });
-}
+const LISTING_COLUMNS = `id, distributor, name, price, currency,
+  stock_status AS stockStatus, source_url AS sourceUrl, image_url AS imageUrl,
+  scraped_at AS scrapedAt, series, is_adult AS isAdult`;
 
-export async function getAllListings(database: Client): Promise<StoredListing[]> {
-  const result = await database.execute(
-    `SELECT id, distributor, name, price, currency, stock_status AS stockStatus,
-            source_url AS sourceUrl, image_url AS imageUrl, scraped_at AS scrapedAt
-     FROM listings
-     ORDER BY scraped_at DESC`,
-  );
-
-  return result.rows.map((row) => ({
+function rowToListing(row: Record<string, unknown>): StoredListing {
+  return {
     id: Number(row.id),
     distributor: String(row.distributor),
     name: String(row.name),
@@ -92,5 +82,101 @@ export async function getAllListings(database: Client): Promise<StoredListing[]>
     sourceUrl: String(row.sourceUrl),
     imageUrl: row.imageUrl === null ? null : String(row.imageUrl),
     scrapedAt: String(row.scrapedAt),
+    series: row.series === null || row.series === undefined ? null : String(row.series),
+    isAdult: Number(row.isAdult) === 1,
+  };
+}
+
+export async function upsertListing(database: Client, listing: Listing): Promise<void> {
+  await database.execute({
+    sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at, series, is_adult)
+          VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt, :series, :isAdult)
+          ON CONFLICT(distributor, source_url) DO UPDATE SET
+            name = excluded.name,
+            price = excluded.price,
+            currency = excluded.currency,
+            stock_status = excluded.stock_status,
+            image_url = excluded.image_url,
+            scraped_at = excluded.scraped_at,
+            series = excluded.series,
+            is_adult = excluded.is_adult`,
+    args: {
+      distributor: listing.distributor,
+      name: listing.name,
+      price: listing.price,
+      currency: listing.currency,
+      stockStatus: listing.stockStatus,
+      sourceUrl: listing.sourceUrl,
+      imageUrl: listing.imageUrl,
+      scrapedAt: listing.scrapedAt,
+      series: listing.series,
+      isAdult: listing.isAdult ? 1 : 0,
+    },
+  });
+}
+
+export async function getAllListings(database: Client): Promise<StoredListing[]> {
+  const result = await database.execute(
+    `SELECT ${LISTING_COLUMNS} FROM listings ORDER BY scraped_at DESC`,
+  );
+  return result.rows.map((row) => rowToListing(row as unknown as Record<string, unknown>));
+}
+
+export async function getListingById(
+  database: Client,
+  id: number,
+): Promise<StoredListing | null> {
+  const result = await database.execute({
+    sql: `SELECT ${LISTING_COLUMNS} FROM listings WHERE id = :id`,
+    args: { id },
+  });
+  const row = result.rows[0];
+  return row ? rowToListing(row as unknown as Record<string, unknown>) : null;
+}
+
+export async function getMatchesForListing(
+  database: Client,
+  id: number,
+): Promise<(StoredListing & { score: number })[]> {
+  const result = await database.execute({
+    sql: `SELECT listings.id AS id, distributor, name, price, currency,
+            stock_status AS stockStatus, source_url AS sourceUrl, image_url AS imageUrl,
+            scraped_at AS scrapedAt, series, is_adult AS isAdult, m.score AS score
+          FROM listing_matches m
+          JOIN listings ON listings.id = m.matched_listing_id
+          WHERE m.listing_id = :id
+          ORDER BY m.score DESC`,
+    args: { id },
+  });
+  return result.rows.map((row) => ({
+    ...rowToListing(row as unknown as Record<string, unknown>),
+    score: Number((row as unknown as Record<string, unknown>).score),
   }));
+}
+
+export async function updateListingEnrichment(
+  database: Client,
+  id: number,
+  series: string | null,
+  isAdult: boolean,
+): Promise<void> {
+  await database.execute({
+    sql: "UPDATE listings SET series = :series, is_adult = :isAdult WHERE id = :id",
+    args: { id, series, isAdult: isAdult ? 1 : 0 },
+  });
+}
+
+export async function replaceAllMatches(
+  database: Client,
+  pairs: { listingId: number; matchedListingId: number; score: number }[],
+): Promise<void> {
+  const statements = [
+    { sql: "DELETE FROM listing_matches", args: {} },
+    ...pairs.map((p) => ({
+      sql: `INSERT OR REPLACE INTO listing_matches (listing_id, matched_listing_id, score)
+            VALUES (:listingId, :matchedListingId, :score)`,
+      args: { listingId: p.listingId, matchedListingId: p.matchedListingId, score: p.score },
+    })),
+  ];
+  await database.batch(statements, "write");
 }

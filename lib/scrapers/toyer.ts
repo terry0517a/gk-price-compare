@@ -40,10 +40,13 @@ export function parseProductPage(html: string): ScrapedProduct {
 
   const availability = data.offers.availability ?? "";
   let stockStatus: ScrapedProduct["stockStatus"];
-  if (availability.includes("OutOfStock")) {
+  // toyer 的預購商品 JSON-LD 一律標 OutOfStock，名稱才是可否下單的依據
+  if (data.name.includes("結單")) {
     stockStatus = "sold_out";
   } else if (data.name.includes("預購")) {
     stockStatus = "preorder";
+  } else if (availability.includes("OutOfStock")) {
+    stockStatus = "sold_out";
   } else {
     stockStatus = "in_stock";
   }

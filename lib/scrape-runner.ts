@@ -1,8 +1,16 @@
+import type { Client } from "@libsql/client";
 import * as kytoyscollection from "./scrapers/kytoyscollection";
 import * as toyer from "./scrapers/toyer";
 import * as toystation from "./scrapers/toystation";
 import type { ScrapedProduct } from "./scrapers/types";
-import { getDb, upsertListing } from "./db/client";
+import {
+  getDb,
+  upsertListing,
+  getAllListings,
+  updateListingEnrichment,
+  replaceAllMatches,
+} from "./db/client";
+import { detectSeries, isAdult, computeMatches } from "./matching";
 
 const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
@@ -74,6 +82,25 @@ export interface ScrapeSummary {
   success: number;
   failed: number;
   items: ScrapeItemResult[];
+  enrichment?: { enriched: number; matchPairs: number } | { error: string };
+}
+
+// 對全部 listings 回填作品/成人標記，並全量重建跨代理商配對表
+export async function enrichAndMatch(
+  db: Client,
+): Promise<{ enriched: number; matchPairs: number }> {
+  const listings = await getAllListings(db);
+
+  for (const l of listings) {
+    await updateListingEnrichment(db, l.id, detectSeries(l.name), isAdult(l.name));
+  }
+
+  const pairs = computeMatches(
+    listings.map((l) => ({ id: l.id, distributor: l.distributor, name: l.name })),
+  );
+  await replaceAllMatches(db, pairs);
+
+  return { enriched: listings.length, matchPairs: pairs.length };
 }
 
 export async function runScrape(limit?: number): Promise<ScrapeSummary> {
@@ -116,6 +143,9 @@ export async function runScrape(limit?: number): Promise<ScrapeSummary> {
           sourceUrl: url,
           imageUrl: product.imageUrl,
           scrapedAt: new Date().toISOString(),
+          // enrichment 於 runScrape 結尾統一回填（見 enrichAndMatch）
+          series: null,
+          isAdult: false,
         });
         success++;
         items.push({
@@ -139,5 +169,13 @@ export async function runScrape(limit?: number): Promise<ScrapeSummary> {
     }
   }
 
-  return { totalFound, success, failed, items };
+  let enrichment: ScrapeSummary["enrichment"];
+  try {
+    // 配對失敗不影響抓資料：listings 已寫入，matches 沿用上一次的結果
+    enrichment = await enrichAndMatch(db);
+  } catch (err) {
+    enrichment = { error: err instanceof Error ? err.message : String(err) };
+  }
+
+  return { totalFound, success, failed, items, enrichment };
 }

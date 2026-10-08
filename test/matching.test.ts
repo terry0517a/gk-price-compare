@@ -1,0 +1,95 @@
+import { describe, it, expect } from "vitest";
+import {
+  normalizeName,
+  extractTokens,
+  detectSeries,
+  isAdult,
+  similarity,
+  computeMatches,
+} from "../lib/matching";
+
+describe("normalizeName", () => {
+  it("strips 【…】 marketing prefixes and lowercases", () => {
+    expect(normalizeName("【海外現貨】抽象 五條阿尼亞 間諜家家酒")).toBe(
+      "抽象 五條阿尼亞 間諜家家酒",
+    );
+    expect(normalizeName("【預購】OPPS 1/6 妮露")).toBe("opps 1/6 妮露");
+  });
+});
+
+describe("extractTokens", () => {
+  it("splits on whitespace and drops stopwords", () => {
+    const tokens = extractTokens("【預購】Sun 櫻木花道買鞋 灌籃高手場景系類第三彈");
+    expect(tokens).toContain("sun");
+    expect(tokens).toContain("櫻木花道買鞋");
+    expect(tokens).not.toContain("預購");
+  });
+
+  it("deduplicates tokens", () => {
+    const tokens = extractTokens("皮卡丘 皮卡丘 寶可夢");
+    expect(tokens.filter((t) => t === "皮卡丘")).toHaveLength(1);
+  });
+});
+
+describe("detectSeries", () => {
+  it("maps alias names to one canonical series", () => {
+    expect(detectSeries("【海外現貨】Jacksdo 海賊船小海浪底座 泡泡馬特海賊王")).toBe("海賊王");
+    expect(detectSeries("【現貨秒發】海賊王 泳裝系列第三彈 羅賓 X Hot Girls")).toBe("海賊王");
+    expect(detectSeries("航海王馬林福特海軍本部創意擺件")).toBe("海賊王");
+    expect(detectSeries("【預購】智爺 可達鴨 コダック 寶可夢作品 第2彈")).toBe("寶可夢");
+    expect(detectSeries("LD×造夢坊 萌電 皮卡丘")).toBe("寶可夢");
+    expect(detectSeries("【現貨秒發】火影忍者 宇智波佐助 X 忍工作室")).toBe("火影忍者");
+  });
+
+  it("returns null when no series keyword is found", () => {
+    expect(detectSeries("【預購】 CPXX & DP9 1/1 功德箱")).toBeNull();
+  });
+});
+
+describe("isAdult", () => {
+  it("flags adult keywords", () => {
+    expect(isAdult("【可動預購】可色色 ROSEIDOL ROSE005")).toBe(true);
+    expect(isAdult("【預購】無名 1/6 原子之心 雙生舞伶 矽膠胸 可爆甲")).toBe(true);
+    expect(isAdult("【預購】鯨歌 1/4 此世全部之欲 殺生院 R18")).toBe(true);
+  });
+
+  it("does not flag normal products", () => {
+    expect(isAdult("【海外現貨】喵喵島 MMLAND 龍貓卡西法")).toBe(false);
+    expect(isAdult("【現貨秒發】寶可夢 耿鬼 X FXW")).toBe(false);
+  });
+});
+
+describe("similarity", () => {
+  it("scores identical token sets as 1", () => {
+    expect(similarity(["抽象", "五條阿尼亞"], ["抽象", "五條阿尼亞"])).toBe(1);
+  });
+
+  it("scores disjoint token sets as 0", () => {
+    expect(similarity(["妮露"], ["赫拉克羅斯", "寶可夢"])).toBe(0);
+  });
+});
+
+describe("computeMatches", () => {
+  const listings = [
+    { id: 1, distributor: "kytoyscollection", name: "【海外現貨】抽象 002 卡卡西阿尼 火影忍者 間諜家家酒" },
+    { id: 2, distributor: "toyer", name: "【預購】抽象 002 卡卡西阿尼 火影忍者" },
+    { id: 3, distributor: "toystation", name: "【現貨秒發】寶可夢 耿鬼 X FXW" },
+    { id: 4, distributor: "kytoyscollection", name: "【海外現貨】抽象 004 第七班共鳴 天照阿尼亞" },
+  ];
+
+  it("matches the same product across distributors, both directions", () => {
+    const pairs = computeMatches(listings);
+    expect(pairs.some((p) => p.listingId === 1 && p.matchedListingId === 2)).toBe(true);
+    expect(pairs.some((p) => p.listingId === 2 && p.matchedListingId === 1)).toBe(true);
+  });
+
+  it("does not match unrelated products", () => {
+    const pairs = computeMatches(listings);
+    expect(pairs.some((p) => p.listingId === 3)).toBe(false);
+  });
+
+  it("never matches within the same distributor", () => {
+    const pairs = computeMatches(listings);
+    expect(pairs.some((p) => p.listingId === 1 && p.matchedListingId === 4)).toBe(false);
+  });
+});
