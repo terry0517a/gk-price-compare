@@ -92,4 +92,12 @@ describe("computeMatches", () => {
     const pairs = computeMatches(listings);
     expect(pairs.some((p) => p.listingId === 1 && p.matchedListingId === 4)).toBe(false);
   });
+
+  it("does not match different characters sharing only a scale marker and a series word", () => {
+    const pairs = computeMatches([
+      { id: 10, distributor: "toyer", name: "【預購】海賊王 1/6 羅賓" },
+      { id: 11, distributor: "toystation", name: "【現貨秒發】海賊王 1/6 索隆" },
+    ]);
+    expect(pairs).toHaveLength(0);
+  });
 });

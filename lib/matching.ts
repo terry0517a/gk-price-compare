@@ -94,6 +94,11 @@ export function similarity(a: string[], b: string[]): number {
 const MIN_SHARED_TOKENS = 2;
 const MIN_SCORE = 0.3;
 
+// 比例詞（1/6、1/4…）太常見，不能當成「兩個商品是同款」的證據
+function isScaleToken(token: string): boolean {
+  return /^\d+\/\d+$/.test(token);
+}
+
 export function computeMatches(listings: MatchInput[]): MatchPair[] {
   const tokenized = listings.map((l) => {
     const tokens = extractTokens(l.name);
@@ -125,10 +130,14 @@ export function computeMatches(listings: MatchInput[]): MatchPair[] {
         seen.add(key);
 
         let shared = 0;
+        let sharedDistinctive = 0;
         for (const t of a.tokens) {
-          if (b.tokenSet.has(t)) shared++;
+          if (b.tokenSet.has(t)) {
+            shared++;
+            if (!isScaleToken(t)) sharedDistinctive++;
+          }
         }
-        if (shared < MIN_SHARED_TOKENS) continue;
+        if (sharedDistinctive < MIN_SHARED_TOKENS) continue;
         const score = dice(shared, a.tokens.length, b.tokens.length);
         if (score < MIN_SCORE) continue;
 
