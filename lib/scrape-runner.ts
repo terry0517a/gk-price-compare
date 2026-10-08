@@ -116,6 +116,9 @@ export async function runScrape(limit?: number): Promise<ScrapeSummary> {
           sourceUrl: url,
           imageUrl: product.imageUrl,
           scrapedAt: new Date().toISOString(),
+          // enrichment 於 runScrape 結尾統一回填（見 enrichAndMatch）
+          series: null,
+          isAdult: false,
         });
         success++;
         items.push({

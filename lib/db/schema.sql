@@ -8,5 +8,17 @@ CREATE TABLE IF NOT EXISTS listings (
   source_url TEXT NOT NULL,
   image_url TEXT,
   scraped_at TEXT NOT NULL,
+  series TEXT,
+  is_adult INTEGER NOT NULL DEFAULT 0,
   UNIQUE(distributor, source_url)
 );
+
+CREATE TABLE IF NOT EXISTS listing_matches (
+  listing_id INTEGER NOT NULL,
+  matched_listing_id INTEGER NOT NULL,
+  score REAL NOT NULL,
+  PRIMARY KEY (listing_id, matched_listing_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_listing_matches_listing
+  ON listing_matches (listing_id);
