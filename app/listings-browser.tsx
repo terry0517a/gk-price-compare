@@ -49,6 +49,9 @@ export default function ListingsBrowser({ listings }: { listings: StoredListing[
 
   const hasFilter = q.trim() !== "" || distributor !== "" || stock !== "" || series !== "";
 
+  // 卡片上已有庫存標籤與代理商資訊，名稱開頭的【現貨秒發】等行銷前綴只是噪音
+  const displayName = (name: string) => name.replace(/^(【[^】]*】\s*)+/, "");
+
   return (
     <>
       {/* 工具列：搜尋＋三個下拉選單，一列排完 */}
@@ -60,14 +63,14 @@ export default function ListingsBrowser({ listings }: { listings: StoredListing[
           placeholder="搜尋商品、角色、工作室…"
           className="glass w-full rounded-lg px-3.5 py-2.5 text-base text-slate-100 placeholder-slate-500 outline-none focus:border-sky-400/50 sm:flex-1 sm:text-sm"
         />
-        <div className="flex gap-2.5">
+        <div className="grid grid-cols-3 gap-2 sm:flex sm:gap-2.5">
           <select
             aria-label="代理商"
-            className="select flex-1 sm:flex-none"
+            className="select w-full min-w-0 sm:w-auto"
             value={distributor}
             onChange={(e) => setDistributor(e.target.value)}
           >
-            <option value="">全部代理商</option>
+            <option value="">代理商</option>
             {distributors.map(([id, count]) => (
               <option key={id} value={id}>
                 {distributorLabel(id)}（{count}）
@@ -76,11 +79,11 @@ export default function ListingsBrowser({ listings }: { listings: StoredListing[
           </select>
           <select
             aria-label="庫存狀態"
-            className="select flex-1 sm:flex-none"
+            className="select w-full min-w-0 sm:w-auto"
             value={stock}
             onChange={(e) => setStock(e.target.value as StockStatus | "")}
           >
-            <option value="">全部狀態</option>
+            <option value="">狀態</option>
             {(Object.keys(STOCK_LABELS) as StockStatus[]).map((status) => (
               <option key={status} value={status}>
                 {STOCK_LABELS[status]}（{stockCounts.get(status) ?? 0}）
@@ -89,11 +92,11 @@ export default function ListingsBrowser({ listings }: { listings: StoredListing[
           </select>
           <select
             aria-label="作品"
-            className="select flex-1 sm:flex-none"
+            className="select w-full min-w-0 sm:w-auto"
             value={series}
             onChange={(e) => setSeries(e.target.value)}
           >
-            <option value="">全部作品</option>
+            <option value="">作品</option>
             {seriesList.map(([name, count]) => (
               <option key={name} value={name}>
                 {name}（{count}）
@@ -160,7 +163,7 @@ export default function ListingsBrowser({ listings }: { listings: StoredListing[
                       {listing.series && <span> · {listing.series}</span>}
                     </p>
                     <h2 className="mt-1 line-clamp-2 min-h-[2.6em] text-[13px] leading-snug text-slate-200 sm:text-sm">
-                      {listing.name}
+                      {displayName(listing.name)}
                     </h2>
                     <p className="mt-2 text-base font-semibold text-slate-50 sm:text-lg">
                       NT$ {listing.price.toLocaleString()}
