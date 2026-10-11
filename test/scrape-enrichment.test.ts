@@ -4,6 +4,8 @@ import {
   upsertListing,
   getAllListings,
   getMatchesForListing,
+  getListingById,
+  setManualRating,
   type Listing,
 } from "../lib/db/client";
 import { enrichAndMatch } from "../lib/scrape-runner";
@@ -20,6 +22,7 @@ function listing(distributor: string, name: string): Listing {
     scrapedAt: "2026-10-08T00:00:00.000Z",
     series: null,
     contentRating: "general" as const,
+    ratingSource: "auto" as const,
   };
 }
 
@@ -42,5 +45,19 @@ describe("enrichAndMatch", () => {
 
     const matches = await getMatchesForListing(db, kakashi.id);
     expect(matches.some((m) => m.distributor === "toyer")).toBe(true);
+  });
+
+  it("never overwrites a manual rating", async () => {
+    const db = await createDb(":memory:");
+    // 名稱看起來無害（自動分級會判 general），但人工已標為性感系
+    await upsertListing(db, listing("toyer", "【預購】某工作室 1/6 角色雕像"));
+    const [row] = await getAllListings(db);
+    await setManualRating(db, row.id, "suggestive");
+
+    await enrichAndMatch(db);
+
+    const after = await getListingById(db, row.id);
+    expect(after?.contentRating).toBe("suggestive");
+    expect(after?.ratingSource).toBe("manual");
   });
 });
