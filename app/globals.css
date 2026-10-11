@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 :root {
-  --background: #060913;
+  --background: #0b0e14;
   --foreground: #e2e8f0;
 }
 
@@ -16,58 +16,61 @@ body {
   background-color: var(--background);
   color: var(--foreground);
   font-family: var(--font-geist-sans), "PingFang TC", "Microsoft JhengHei", sans-serif;
-  background-image:
-    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(56, 189, 248, 0.13), transparent),
-    radial-gradient(ellipse 60% 40% at 90% 20%, rgba(168, 85, 247, 0.08), transparent),
-    linear-gradient(rgba(56, 189, 248, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(56, 189, 248, 0.035) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 44px 44px, 44px 44px;
-  background-attachment: fixed;
 }
 
+/* ── 卡片與面板：實色深灰＋細邊框（沿用 .glass 類名以減少改動）── */
+
 .glass {
-  background: rgba(15, 23, 42, 0.55);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(94, 164, 255, 0.14);
+  background: #11151f;
+  border: 1px solid rgba(148, 163, 184, 0.12);
 }
 
 .glass-hover {
-  transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+  transition:
+    border-color 0.15s ease,
+    transform 0.15s ease;
 }
 
 .glass-hover:hover {
-  transform: translateY(-4px);
   border-color: rgba(56, 189, 248, 0.45);
-  box-shadow:
-    0 0 24px rgba(56, 189, 248, 0.18),
-    0 12px 32px rgba(0, 0, 0, 0.45);
+  transform: translateY(-2px);
 }
 
-.neon-text {
-  background: linear-gradient(100deg, #38bdf8 10%, #818cf8 50%, #c084fc 90%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
+/* 分隔線：低調的細線 */
 .scan-divider {
   height: 1px;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgba(56, 189, 248, 0.6),
-    rgba(168, 85, 247, 0.6),
-    transparent
-  );
+  background: rgba(148, 163, 184, 0.12);
 }
 
-/* ── 進場動畫 ───────────────────────────────── */
+/* ── 下拉選單（原生 select 的乾淨樣式）───────── */
 
-@keyframes rise-in {
+.select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: #11151f;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 0.5rem;
+  color: #cbd5e1;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  padding: 0.55rem 2.1rem 0.55rem 0.75rem;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.7rem center;
+  cursor: pointer;
+}
+
+.select:focus {
+  outline: none;
+  border-color: rgba(56, 189, 248, 0.5);
+}
+
+/* ── 進場：很快的淡入，不彈跳 ─────────────── */
+
+@keyframes fade-in {
   from {
     opacity: 0;
-    transform: translateY(14px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -76,119 +79,42 @@ body {
 }
 
 .rise-in {
-  animation: rise-in 0.45s ease-out both;
+  animation: fade-in 0.25s ease-out both;
 }
 
-/* ── 雷達掃描圈（呼應 PRICE RADAR）───────────── */
-
-@keyframes radar-sweep {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.radar {
-  position: absolute;
-  right: 3%;
-  top: -30px;
-  width: 300px;
-  height: 300px;
-  border-radius: 50%;
-  border: 1px solid rgba(56, 189, 248, 0.15);
-  background:
-    conic-gradient(from 0deg, rgba(56, 189, 248, 0.25), transparent 75deg),
-    repeating-radial-gradient(
-      circle at 50% 50%,
-      transparent 0 36px,
-      rgba(56, 189, 248, 0.1) 36px 37px
-    );
-  mask-image: radial-gradient(circle, black 50%, transparent 72%);
-  -webkit-mask-image: radial-gradient(circle, black 50%, transparent 72%);
-  animation: radar-sweep 8s linear infinite;
-  opacity: 0.55;
-}
-
-/* ── 背景光暈 ──────────────────────────────── */
-
-@keyframes drift {
-  to {
-    transform: translate(48px, 28px);
-  }
-}
-
-.orb {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(70px);
-}
-
-.orb-1 {
-  width: 320px;
-  height: 320px;
-  background: rgba(56, 189, 248, 0.16);
-  top: -90px;
-  left: 6%;
-  animation: drift 16s ease-in-out infinite alternate;
-}
-
-.orb-2 {
-  width: 280px;
-  height: 280px;
-  background: rgba(168, 85, 247, 0.14);
-  top: 40px;
-  right: 10%;
-  animation: drift 20s ease-in-out infinite alternate-reverse;
-}
-
-/* ── 背景 GK 雕像圖：羽化邊緣＋降飽和，像全息投影 ── */
+/* ── 背景 GK 雕像圖：似有若無的品牌識別 ─────── */
 
 .backdrop-figure {
   position: absolute;
   aspect-ratio: 1;
   object-fit: cover;
-  filter: saturate(0.55) brightness(0.75) contrast(1.05);
-  mask-image: radial-gradient(ellipse 48% 48% at 50% 50%, black 35%, transparent 72%);
-  -webkit-mask-image: radial-gradient(ellipse 48% 48% at 50% 50%, black 35%, transparent 72%);
+  filter: saturate(0.4) brightness(0.65);
+  mask-image: radial-gradient(ellipse 48% 48% at 50% 50%, black 30%, transparent 70%);
+  -webkit-mask-image: radial-gradient(ellipse 48% 48% at 50% 50%, black 30%, transparent 70%);
 }
 
 .backdrop-figure-1 {
-  width: 280px;
-  right: 18%;
-  top: 30px;
-  opacity: 0.3;
-  transform: rotate(6deg);
+  width: 340px;
+  right: -40px;
+  top: -30px;
+  opacity: 0.11;
 }
 
 .backdrop-figure-2 {
-  width: 220px;
-  right: 42%;
-  top: 150px;
-  opacity: 0.22;
-  transform: rotate(-8deg);
-}
-
-.backdrop-figure-3 {
-  width: 240px;
-  left: -20px;
-  top: 140px;
-  opacity: 0.18;
-  transform: rotate(-5deg);
+  width: 260px;
+  right: 20%;
+  top: 60px;
+  opacity: 0.07;
 }
 
 @media (max-width: 640px) {
-  .backdrop-figure-2,
-  .backdrop-figure-3 {
+  .backdrop-figure-2 {
     display: none;
   }
   .backdrop-figure-1 {
-    width: 200px;
-    right: -36px;
-    opacity: 0.24;
-  }
-  .radar {
-    width: 200px;
-    height: 200px;
-    right: -20px;
+    width: 220px;
+    right: -60px;
+    opacity: 0.09;
   }
 }
 
@@ -202,11 +128,11 @@ body {
 
 .skeleton {
   border-radius: 0.75rem;
-  background: rgba(148, 163, 184, 0.09);
+  background: rgba(148, 163, 184, 0.08);
   animation: shimmer 1.6s ease-in-out infinite;
 }
 
-/* 篩選列在手機上單行滑動時隱藏捲軸 */
+/* 手機單行滑動時隱藏捲軸 */
 .no-scrollbar {
   scrollbar-width: none;
 }
@@ -214,11 +140,8 @@ body {
   display: none;
 }
 
-/* 使用者偏好減少動態時全部關閉 */
 @media (prefers-reduced-motion: reduce) {
   .rise-in,
-  .radar,
-  .orb,
   .skeleton {
     animation: none !important;
   }

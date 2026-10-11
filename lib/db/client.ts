@@ -1,6 +1,7 @@
 import { createClient, type Client } from "@libsql/client";
 import fs from "node:fs";
 import path from "node:path";
+import type { ContentRating } from "../matching";
 
 export type StockStatus = "in_stock" | "sold_out" | "preorder";
 
@@ -14,7 +15,7 @@ export interface Listing {
   imageUrl: string | null;
   scrapedAt: string;
   series: string | null;
-  isAdult: boolean;
+  contentRating: ContentRating;
 }
 
 export interface StoredListing extends Listing {
@@ -28,10 +29,16 @@ async function migrate(client: Client): Promise<void> {
   if (!columns.has("series")) {
     await client.execute("ALTER TABLE listings ADD COLUMN series TEXT");
   }
-  if (!columns.has("is_adult")) {
+  if (!columns.has("content_rating")) {
     await client.execute(
-      "ALTER TABLE listings ADD COLUMN is_adult INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE listings ADD COLUMN content_rating TEXT NOT NULL DEFAULT 'general'",
     );
+    // 舊版用 is_adult 布林欄位：升級當下把既有成人標記搬過來（舊欄位留著不再使用）
+    if (columns.has("is_adult")) {
+      await client.execute(
+        "UPDATE listings SET content_rating = 'adult' WHERE is_adult = 1",
+      );
+    }
   }
 }
 
@@ -69,7 +76,7 @@ export function getDb(): Promise<Client> {
 
 const LISTING_COLUMNS = `id, distributor, name, price, currency,
   stock_status AS stockStatus, source_url AS sourceUrl, image_url AS imageUrl,
-  scraped_at AS scrapedAt, series, is_adult AS isAdult`;
+  scraped_at AS scrapedAt, series, content_rating AS contentRating`;
 
 function rowToListing(row: Record<string, unknown>): StoredListing {
   return {
@@ -83,14 +90,14 @@ function rowToListing(row: Record<string, unknown>): StoredListing {
     imageUrl: row.imageUrl === null ? null : String(row.imageUrl),
     scrapedAt: String(row.scrapedAt),
     series: row.series === null || row.series === undefined ? null : String(row.series),
-    isAdult: Number(row.isAdult) === 1,
+    contentRating: (row.contentRating as ContentRating) ?? "general",
   };
 }
 
 export async function upsertListing(database: Client, listing: Listing): Promise<void> {
   await database.execute({
-    sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at, series, is_adult)
-          VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt, :series, :isAdult)
+    sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at, series, content_rating)
+          VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt, :series, :contentRating)
           ON CONFLICT(distributor, source_url) DO UPDATE SET
             name = excluded.name,
             price = excluded.price,
@@ -99,7 +106,7 @@ export async function upsertListing(database: Client, listing: Listing): Promise
             image_url = excluded.image_url,
             scraped_at = excluded.scraped_at,
             series = excluded.series,
-            is_adult = excluded.is_adult`,
+            content_rating = excluded.content_rating`,
     args: {
       distributor: listing.distributor,
       name: listing.name,
@@ -110,7 +117,7 @@ export async function upsertListing(database: Client, listing: Listing): Promise
       imageUrl: listing.imageUrl,
       scrapedAt: listing.scrapedAt,
       series: listing.series,
-      isAdult: listing.isAdult ? 1 : 0,
+      contentRating: listing.contentRating,
     },
   });
 }
@@ -141,7 +148,7 @@ export async function getMatchesForListing(
   const result = await database.execute({
     sql: `SELECT listings.id AS id, distributor, name, price, currency,
             stock_status AS stockStatus, source_url AS sourceUrl, image_url AS imageUrl,
-            scraped_at AS scrapedAt, series, is_adult AS isAdult, m.score AS score
+            scraped_at AS scrapedAt, series, content_rating AS contentRating, m.score AS score
           FROM listing_matches m
           JOIN listings ON listings.id = m.matched_listing_id
           WHERE m.listing_id = :id
@@ -158,11 +165,11 @@ export async function updateListingEnrichment(
   database: Client,
   id: number,
   series: string | null,
-  isAdult: boolean,
+  contentRating: ContentRating,
 ): Promise<void> {
   await database.execute({
-    sql: "UPDATE listings SET series = :series, is_adult = :isAdult WHERE id = :id",
-    args: { id, series, isAdult: isAdult ? 1 : 0 },
+    sql: "UPDATE listings SET series = :series, content_rating = :contentRating WHERE id = :id",
+    args: { id, series, contentRating },
   });
 }
 

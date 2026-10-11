@@ -10,7 +10,7 @@ import {
   updateListingEnrichment,
   replaceAllMatches,
 } from "./db/client";
-import { detectSeries, isAdult, computeMatches } from "./matching";
+import { detectSeries, detectRating, computeMatches } from "./matching";
 
 const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
@@ -85,7 +85,7 @@ export interface ScrapeSummary {
   enrichment?: { enriched: number; matchPairs: number } | { error: string };
 }
 
-// 對全部 listings 回填作品/成人標記（只寫入有變動的列），並全量重建跨代理商配對表。
+// 對全部 listings 回填作品/分級標記（只寫入有變動的列），並全量重建跨代理商配對表。
 // 新抓的商品在 upsert 時就帶好標記，這裡主要處理字典更新後的舊資料。
 export async function enrichAndMatch(
   db: Client,
@@ -93,10 +93,10 @@ export async function enrichAndMatch(
   const listings = await getAllListings(db);
 
   const changed = listings
-    .map((l) => ({ id: l.id, series: detectSeries(l.name), adult: isAdult(l.name), prev: l }))
-    .filter((u) => u.series !== u.prev.series || u.adult !== u.prev.isAdult);
+    .map((l) => ({ id: l.id, series: detectSeries(l.name), rating: detectRating(l.name), prev: l }))
+    .filter((u) => u.series !== u.prev.series || u.rating !== u.prev.contentRating);
   for (const u of changed) {
-    await updateListingEnrichment(db, u.id, u.series, u.adult);
+    await updateListingEnrichment(db, u.id, u.series, u.rating);
   }
 
   const pairs = computeMatches(
@@ -150,7 +150,7 @@ export async function runScrape(limit?: number): Promise<ScrapeSummary> {
           // upsert 時就帶好標記，避免重抓把舊標記清掉後 enrichAndMatch 失敗時
           // 成人商品短暫（或長期）出現在首頁
           series: detectSeries(product.name),
-          isAdult: isAdult(product.name),
+          contentRating: detectRating(product.name),
         });
         success++;
         items.push({

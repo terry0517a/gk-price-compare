@@ -42,9 +42,17 @@ const SERIES_ALIASES: [string, string[]][] = [
   ["原神", ["原神", "八重神子", "妮露", "雷電將軍"]],
 ];
 
+export type ContentRating = "general" | "suggestive" | "adult";
+
 const ADULT_KEYWORDS = [
   "色色", "r18", "r-18", "18+", "成人", "矽膠", "可脫", "脫衣",
   "裸", "夜襲", "性感私房",
+];
+
+// 擦邊（性感系）：不到 18+，但不適合直接出現在首頁
+const SUGGESTIVE_KEYWORDS = [
+  "泳裝", "性感", "兔女郎", "內衣", "比基尼", "出浴", "濕身",
+  "誘惑", "魅惑", "黑絲", "hot girls",
 ];
 
 export function normalizeName(name: string): string {
@@ -74,10 +82,19 @@ export function detectSeries(name: string): string | null {
   return null;
 }
 
-export function isAdult(name: string): boolean {
+export function detectRating(name: string): ContentRating {
   const normalized = normalizeName(name);
-  return ADULT_KEYWORDS.some((kw) => normalized.includes(kw));
+  if (ADULT_KEYWORDS.some((kw) => normalized.includes(kw))) return "adult";
+  if (SUGGESTIVE_KEYWORDS.some((kw) => normalized.includes(kw))) return "suggestive";
+  return "general";
 }
+
+// 分級高低序：頁面只顯示不高於自身分級的「可能同款」
+export const RATING_RANK: Record<ContentRating, number> = {
+  general: 0,
+  suggestive: 1,
+  adult: 2,
+};
 
 // Dice 係數：2×交集 / (|A|+|B|)
 function dice(shared: number, lenA: number, lenB: number): number {

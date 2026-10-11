@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS listings (
   image_url TEXT,
   scraped_at TEXT NOT NULL,
   series TEXT,
-  is_adult INTEGER NOT NULL DEFAULT 0,
+  content_rating TEXT NOT NULL DEFAULT 'general',
   UNIQUE(distributor, source_url)
 );
 
