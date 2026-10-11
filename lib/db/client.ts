@@ -16,6 +16,8 @@ export interface Listing {
   scrapedAt: string;
   series: string | null;
   contentRating: ContentRating;
+  // auto＝關鍵字自動判定（爬蟲可更新）；manual＝人工分級（永不被自動流程覆蓋）
+  ratingSource: "auto" | "manual";
 }
 
 export interface StoredListing extends Listing {
@@ -39,6 +41,11 @@ async function migrate(client: Client): Promise<void> {
         "UPDATE listings SET content_rating = 'adult' WHERE is_adult = 1",
       );
     }
+  }
+  if (!columns.has("rating_source")) {
+    await client.execute(
+      "ALTER TABLE listings ADD COLUMN rating_source TEXT NOT NULL DEFAULT 'auto'",
+    );
   }
 }
 
@@ -76,7 +83,8 @@ export function getDb(): Promise<Client> {
 
 const LISTING_COLUMNS = `id, distributor, name, price, currency,
   stock_status AS stockStatus, source_url AS sourceUrl, image_url AS imageUrl,
-  scraped_at AS scrapedAt, series, content_rating AS contentRating`;
+  scraped_at AS scrapedAt, series, content_rating AS contentRating,
+  rating_source AS ratingSource`;
 
 function rowToListing(row: Record<string, unknown>): StoredListing {
   return {
@@ -91,13 +99,14 @@ function rowToListing(row: Record<string, unknown>): StoredListing {
     scrapedAt: String(row.scrapedAt),
     series: row.series === null || row.series === undefined ? null : String(row.series),
     contentRating: (row.contentRating as ContentRating) ?? "general",
+    ratingSource: row.ratingSource === "manual" ? "manual" : "auto",
   };
 }
 
 export async function upsertListing(database: Client, listing: Listing): Promise<void> {
   await database.execute({
-    sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at, series, content_rating)
-          VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt, :series, :contentRating)
+    sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at, series, content_rating, rating_source)
+          VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt, :series, :contentRating, :ratingSource)
           ON CONFLICT(distributor, source_url) DO UPDATE SET
             name = excluded.name,
             price = excluded.price,
@@ -106,7 +115,12 @@ export async function upsertListing(database: Client, listing: Listing): Promise
             image_url = excluded.image_url,
             scraped_at = excluded.scraped_at,
             series = excluded.series,
-            content_rating = excluded.content_rating`,
+            content_rating = CASE WHEN listings.rating_source = 'manual'
+                                  THEN listings.content_rating
+                                  ELSE excluded.content_rating END,
+            rating_source = CASE WHEN listings.rating_source = 'manual'
+                                 THEN 'manual'
+                                 ELSE excluded.rating_source END`,
     args: {
       distributor: listing.distributor,
       name: listing.name,
@@ -118,6 +132,7 @@ export async function upsertListing(database: Client, listing: Listing): Promise
       scrapedAt: listing.scrapedAt,
       series: listing.series,
       contentRating: listing.contentRating,
+      ratingSource: listing.ratingSource,
     },
   });
 }
@@ -148,7 +163,8 @@ export async function getMatchesForListing(
   const result = await database.execute({
     sql: `SELECT listings.id AS id, distributor, name, price, currency,
             stock_status AS stockStatus, source_url AS sourceUrl, image_url AS imageUrl,
-            scraped_at AS scrapedAt, series, content_rating AS contentRating, m.score AS score
+            scraped_at AS scrapedAt, series, content_rating AS contentRating,
+            rating_source AS ratingSource, m.score AS score
           FROM listing_matches m
           JOIN listings ON listings.id = m.matched_listing_id
           WHERE m.listing_id = :id
@@ -168,8 +184,24 @@ export async function updateListingEnrichment(
   contentRating: ContentRating,
 ): Promise<void> {
   await database.execute({
-    sql: "UPDATE listings SET series = :series, content_rating = :contentRating WHERE id = :id",
+    // 人工分級的列只更新作品欄位，分級不動
+    sql: `UPDATE listings SET
+            series = :series,
+            content_rating = CASE WHEN rating_source = 'manual'
+                                  THEN content_rating ELSE :contentRating END
+          WHERE id = :id`,
     args: { id, series, contentRating },
+  });
+}
+
+export async function setManualRating(
+  database: Client,
+  id: number,
+  contentRating: ContentRating,
+): Promise<void> {
+  await database.execute({
+    sql: "UPDATE listings SET content_rating = :contentRating, rating_source = 'manual' WHERE id = :id",
+    args: { id, contentRating },
   });
 }
 

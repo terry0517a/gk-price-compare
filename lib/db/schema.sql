@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS listings (
   scraped_at TEXT NOT NULL,
   series TEXT,
   content_rating TEXT NOT NULL DEFAULT 'general',
+  rating_source TEXT NOT NULL DEFAULT 'auto',
   UNIQUE(distributor, source_url)
 );
 

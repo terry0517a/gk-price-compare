@@ -94,7 +94,11 @@ export async function enrichAndMatch(
 
   const changed = listings
     .map((l) => ({ id: l.id, series: detectSeries(l.name), rating: detectRating(l.name), prev: l }))
-    .filter((u) => u.series !== u.prev.series || u.rating !== u.prev.contentRating);
+    .filter(
+      (u) =>
+        u.series !== u.prev.series ||
+        (u.prev.ratingSource !== "manual" && u.rating !== u.prev.contentRating),
+    );
   for (const u of changed) {
     await updateListingEnrichment(db, u.id, u.series, u.rating);
   }
@@ -151,6 +155,7 @@ export async function runScrape(limit?: number): Promise<ScrapeSummary> {
           // 成人商品短暫（或長期）出現在首頁
           series: detectSeries(product.name),
           contentRating: detectRating(product.name),
+          ratingSource: "auto",
         });
         success++;
         items.push({

@@ -9,6 +9,7 @@ import {
   getListingById,
   getMatchesForListing,
   updateListingEnrichment,
+  setManualRating,
   replaceAllMatches,
   type Listing,
 } from "../../lib/db/client";
@@ -25,6 +26,7 @@ function makeListing(overrides: Partial<Listing> = {}): Listing {
     scrapedAt: "2026-10-08T00:00:00.000Z",
     series: null,
     contentRating: "general" as const,
+    ratingSource: "auto" as const,
     ...overrides,
   };
 }
@@ -76,6 +78,23 @@ describe("db client", () => {
     // 重建後舊資料消失
     await replaceAllMatches(db, []);
     expect(await getMatchesForListing(db, a.id)).toHaveLength(0);
+  });
+
+  it("setManualRating marks the row manual and re-upserts keep the manual rating", async () => {
+    const base = makeListing({ name: "看起來無害的名字", sourceUrl: "https://example.com/m" });
+    await upsertListing(db, base);
+    const [row] = await getAllListings(db);
+
+    await setManualRating(db, row.id, "suggestive");
+    expect((await getListingById(db, row.id))?.contentRating).toBe("suggestive");
+    expect((await getListingById(db, row.id))?.ratingSource).toBe("manual");
+
+    // 之後爬蟲重抓（auto 分級 general）不得蓋掉人工分級
+    await upsertListing(db, { ...base, price: 1200 });
+    const after = await getListingById(db, row.id);
+    expect(after?.price).toBe(1200);
+    expect(after?.contentRating).toBe("suggestive");
+    expect(after?.ratingSource).toBe("manual");
   });
 
   it("migrates legacy is_adult=1 rows into content_rating='adult'", async () => {
