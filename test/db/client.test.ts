@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import type { Client } from "@libsql/client";
+import { createClient, type Client } from "@libsql/client";
+import os from "node:os";
+import path from "node:path";
 import {
   createDb,
   upsertListing,
@@ -22,7 +24,7 @@ function makeListing(overrides: Partial<Listing> = {}): Listing {
     imageUrl: null,
     scrapedAt: "2026-10-08T00:00:00.000Z",
     series: null,
-    isAdult: false,
+    contentRating: "general" as const,
     ...overrides,
   };
 }
@@ -34,11 +36,11 @@ describe("db client", () => {
     db = await createDb(":memory:");
   });
 
-  it("round-trips series and isAdult through upsert and getAllListings", async () => {
-    await upsertListing(db, makeListing({ series: "海賊王", isAdult: true }));
+  it("round-trips series and contentRating through upsert and getAllListings", async () => {
+    await upsertListing(db, makeListing({ series: "海賊王", contentRating: "adult" }));
     const [row] = await getAllListings(db);
     expect(row.series).toBe("海賊王");
-    expect(row.isAdult).toBe(true);
+    expect(row.contentRating).toBe("adult");
   });
 
   it("getListingById returns the listing or null", async () => {
@@ -48,13 +50,13 @@ describe("db client", () => {
     expect(await getListingById(db, 99999)).toBeNull();
   });
 
-  it("updateListingEnrichment writes series and is_adult", async () => {
+  it("updateListingEnrichment writes series and content_rating", async () => {
     await upsertListing(db, makeListing());
     const [row] = await getAllListings(db);
-    await updateListingEnrichment(db, row.id, "寶可夢", true);
+    await updateListingEnrichment(db, row.id, "寶可夢", "suggestive");
     const updated = await getListingById(db, row.id);
     expect(updated?.series).toBe("寶可夢");
-    expect(updated?.isAdult).toBe(true);
+    expect(updated?.contentRating).toBe("suggestive");
   });
 
   it("replaceAllMatches rebuilds the table and getMatchesForListing joins listings", async () => {
@@ -74,5 +76,36 @@ describe("db client", () => {
     // 重建後舊資料消失
     await replaceAllMatches(db, []);
     expect(await getMatchesForListing(db, a.id)).toHaveLength(0);
+  });
+
+  it("migrates legacy is_adult=1 rows into content_rating='adult'", async () => {
+    // 先用舊版表結構建一個資料庫檔（模擬線上既有的 Turso 資料）
+    const file = path.join(os.tmpdir(), `gk-legacy-${Date.now()}-${Math.random()}.db`);
+    const legacy = createClient({ url: `file:${file}` });
+    await legacy.executeMultiple(`
+      CREATE TABLE listings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        distributor TEXT NOT NULL,
+        name TEXT NOT NULL,
+        price REAL NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'TWD',
+        stock_status TEXT NOT NULL,
+        source_url TEXT NOT NULL,
+        image_url TEXT,
+        scraped_at TEXT NOT NULL,
+        series TEXT,
+        is_adult INTEGER NOT NULL DEFAULT 0,
+        UNIQUE(distributor, source_url)
+      );
+      INSERT INTO listings (distributor, name, price, stock_status, source_url, scraped_at, is_adult)
+      VALUES ('kytoyscollection', '舊成人商品', 1000, 'in_stock', 'https://example.com/a', '2026-10-08T00:00:00.000Z', 1),
+             ('toyer', '舊一般商品', 500, 'preorder', 'https://example.com/b', '2026-10-08T00:00:00.000Z', 0);
+    `);
+    legacy.close();
+
+    const migrated = await createDb(`file:${file}`);
+    const rows = (await getAllListings(migrated)).sort((x, y) => x.id - y.id);
+    expect(rows[0].contentRating).toBe("adult");
+    expect(rows[1].contentRating).toBe("general");
   });
 });

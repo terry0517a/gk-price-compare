@@ -3,7 +3,7 @@ import {
   normalizeName,
   extractTokens,
   detectSeries,
-  isAdult,
+  detectRating,
   similarity,
   computeMatches,
 } from "../lib/matching";
@@ -46,16 +46,26 @@ describe("detectSeries", () => {
   });
 });
 
-describe("isAdult", () => {
-  it("flags adult keywords", () => {
-    expect(isAdult("【可動預購】可色色 ROSEIDOL ROSE005")).toBe(true);
-    expect(isAdult("【預購】無名 1/6 原子之心 雙生舞伶 矽膠胸 可爆甲")).toBe(true);
-    expect(isAdult("【預購】鯨歌 1/4 此世全部之欲 殺生院 R18")).toBe(true);
+describe("detectRating", () => {
+  it("rates adult keywords as adult", () => {
+    expect(detectRating("【可動預購】可色色 ROSEIDOL ROSE005")).toBe("adult");
+    expect(detectRating("【預購】無名 1/6 原子之心 雙生舞伶 矽膠胸 可爆甲")).toBe("adult");
+    expect(detectRating("【預購】鯨歌 1/4 此世全部之欲 殺生院 R18")).toBe("adult");
   });
 
-  it("does not flag normal products", () => {
-    expect(isAdult("【海外現貨】喵喵島 MMLAND 龍貓卡西法")).toBe(false);
-    expect(isAdult("【現貨秒發】寶可夢 耿鬼 X FXW")).toBe(false);
+  it("rates borderline keywords as suggestive", () => {
+    expect(detectRating("【現貨秒發】海賊王 泳裝系列第三彈 羅賓 X Hot Girls")).toBe("suggestive");
+    expect(detectRating("【預購】性感女僕 兔女郎 娜美")).toBe("suggestive");
+    expect(detectRating("【預購】出浴場景 雷姆")).toBe("suggestive");
+  });
+
+  it("adult keywords win over suggestive ones", () => {
+    expect(detectRating("【預購】泳裝 可脫 R18 版本")).toBe("adult");
+  });
+
+  it("rates normal products as general", () => {
+    expect(detectRating("【海外現貨】喵喵島 MMLAND 龍貓卡西法")).toBe("general");
+    expect(detectRating("【現貨秒發】寶可夢 耿鬼 X FXW")).toBe("general");
   });
 });
 

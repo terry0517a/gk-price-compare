@@ -1,48 +1,52 @@
 import Link from "next/link";
 import { getDb, getAllListings } from "@/lib/db/client";
 import ListingsBrowser from "../listings-browser";
-import AdultGate from "./adult-gate";
+import ContentGate from "../content-gate";
 
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "成人專區（18+）｜GK PRICE RADAR",
+  title: "成人專區（18+）｜GK Price Radar",
   // 18+ 內容不給搜尋引擎收錄
   robots: { index: false, follow: false },
 };
 
 export default async function AdultPage() {
   const db = await getDb();
-  const adultListings = (await getAllListings(db)).filter((l) => l.isAdult);
+  const adultListings = (await getAllListings(db)).filter(
+    (l) => l.contentRating === "adult",
+  );
 
   return (
-    <AdultGate>
-      <main className="mx-auto max-w-7xl px-5 py-10">
-        <header className="mb-8">
-          <Link href="/" className="font-mono text-xs text-sky-400/80 hover:text-sky-300">
+    <ContentGate
+      storageKey="gk-adult-confirmed"
+      badge="18+"
+      title="成人專區"
+      description="本區商品含成人內容，僅限年滿 18 歲者瀏覽。"
+      confirmLabel="我已滿 18 歲"
+    >
+      <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
+        <header className="mb-6">
+          <Link href="/" className="text-xs text-sky-400 hover:text-sky-300">
             ← 返回首頁
           </Link>
-          <div className="mt-3 flex items-baseline gap-3">
-            <h1 className="text-2xl font-bold tracking-tight">
-              <span className="neon-text">成人專區</span>
-            </h1>
-            <span className="font-mono text-xs tracking-[0.3em] text-amber-400/70">18+</span>
-          </div>
-          <p className="mt-2 text-sm text-slate-400">
+          <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-50">
+            成人專區 <span className="text-sm font-normal text-amber-400">18+</span>
+          </h1>
+          <p className="mt-1.5 text-sm text-slate-400">
             此區商品由程式自動標記，可能有遺漏或誤標。
           </p>
           <div className="scan-divider mt-6" />
         </header>
 
         {adultListings.length === 0 ? (
-          <div className="glass rounded-2xl p-10 text-center text-slate-400">
-            <p className="font-mono text-sm">EMPTY</p>
-            <p className="mt-2 text-sm">目前沒有被標記為成人向的商品。</p>
+          <div className="glass rounded-xl p-10 text-center text-slate-400">
+            <p className="text-sm">目前沒有被標記為成人向的商品。</p>
           </div>
         ) : (
           <ListingsBrowser listings={adultListings} />
         )}
       </main>
-    </AdultGate>
+    </ContentGate>
   );
 }

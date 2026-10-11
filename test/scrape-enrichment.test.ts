@@ -19,7 +19,7 @@ function listing(distributor: string, name: string): Listing {
     imageUrl: null,
     scrapedAt: "2026-10-08T00:00:00.000Z",
     series: null,
-    isAdult: false,
+    contentRating: "general" as const,
   };
 }
 
@@ -38,7 +38,7 @@ describe("enrichAndMatch", () => {
     const kakashi = rows.find((r) => r.distributor === "kytoyscollection")!;
     const adult = rows.find((r) => r.distributor === "toystation")!;
     expect(kakashi.series).toBe("火影忍者");
-    expect(adult.isAdult).toBe(true);
+    expect(adult.contentRating).toBe("adult");
 
     const matches = await getMatchesForListing(db, kakashi.id);
     expect(matches.some((m) => m.distributor === "toyer")).toBe(true);
