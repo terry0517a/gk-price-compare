@@ -13,12 +13,14 @@ export interface MatchPair {
   score: number;
 }
 
-// 行銷用語，對辨識沒有資訊量
-const STOPWORDS = new Set([
-  "預購", "現貨", "海外現貨", "現貨秒發", "正版授權", "限量", "雕像",
-  "系列", "場景", "第一彈", "第二彈", "第三彈", "第四彈", "第五彈",
-  "含運", "工作室", "studio", "studios", "x", "×", "gk",
-]);
+// 行銷噪音：斷詞前先從字串整段移除（中文黏寫也移得掉）
+const NOISE_PATTERNS: RegExp[] = [
+  /海外現貨|現貨秒發|正版授權|已結單|預購|現貨|含運|限量款?|雕像|系列|場景|聯動|聯名|工作室/g,
+  /第[0-9一二三四五六七八九十]+彈/g,
+];
+
+// 拉丁／數字段的無資訊詞
+const LATIN_STOPWORDS = new Set(["studio", "studios", "x", "gk", "ver"]);
 
 // 作品字典：正規名稱 → 會出現在商品名裡的別名／代表性角色
 const SERIES_ALIASES: [string, string[]][] = [
@@ -36,7 +38,7 @@ const SERIES_ALIASES: [string, string[]][] = [
   ["吉卜力", ["神隱少女", "龍貓", "宮崎駿", "無臉男", "魔法公主", "霍爾"]],
   ["東京喰種", ["東京喰種", "金木研"]],
   ["獵人", ["全職獵人", "獵人", "奇犽", "尼特羅"]],
-  ["葬送的芙莉蓮", ["芙莉蓮"]],
+  ["葬送的芙莉蓮", ["葬送的芙莉蓮", "芙莉蓮"]],
   ["銀魂", ["銀魂", "伊麗莎白"]],
   ["Fate", ["fate", "殺生院", "saber"]],
   ["原神", ["原神", "八重神子", "妮露", "雷電將軍"]],
@@ -65,12 +67,29 @@ export function normalizeName(name: string): string {
     .trim();
 }
 
+// 比對單元：拉丁／數字段整段一個單元（含 1/6 這類比例詞）；
+// 中文（含日文假名）段展開成二字詞——這樣「龍貓卡西法」和「龍貓卡西法夢幻」、
+// 「MMLAND喵喵島」和「喵喵島 MMLAND」這類黏寫／加長的同款名稱才比得起來
 export function extractTokens(name: string): string[] {
-  const tokens = normalizeName(name)
-    .split(" ")
-    .map((t) => t.trim())
-    .filter((t) => t.length > 0 && !STOPWORDS.has(t));
-  return [...new Set(tokens)];
+  let s = normalizeName(name);
+  for (const pattern of NOISE_PATTERNS) {
+    s = s.replace(pattern, " ");
+  }
+
+  const runs = s.match(/[a-z0-9][a-z0-9./+'-]*|[぀-ヿ㐀-鿿]+/g) ?? [];
+  const units = new Set<string>();
+  for (const run of runs) {
+    if (/^[a-z0-9]/.test(run)) {
+      if (!LATIN_STOPWORDS.has(run)) units.add(run);
+    } else if (run.length === 1) {
+      units.add(run);
+    } else {
+      for (let i = 0; i < run.length - 1; i++) {
+        units.add(run.slice(i, i + 2));
+      }
+    }
+  }
+  return [...units];
 }
 
 export function detectSeries(name: string): string | null {
@@ -109,13 +128,29 @@ export function similarity(a: string[], b: string[]): number {
   return dice(shared, a.length, b.length);
 }
 
-const MIN_SHARED_TOKENS = 2;
-const MIN_SCORE = 0.3;
+// 門檻以真實商品名驗證：同款黏寫案例 dice≈0.78；同工作室不同商品 dice≈0.39（被分數擋）；
+// 同作品不同角色、只共享作品名的組合（被「有效共享詞」擋）
+const MIN_SHARED_TOKENS = 2; // 有效（非比例、非作品名）共享單元下限
+const MIN_SCORE = 0.45;
 
 // 比例詞（1/6、1/4…）太常見，不能當成「兩個商品是同款」的證據
 function isScaleToken(token: string): boolean {
   return /^\d+\/\d+$/.test(token);
 }
+
+// 作品名／代表角色的單元同理：只計入相似分數，不計入同款證據門檻，
+// 否則「葬送的芙莉蓮」這種長作品名一共享就會把不同商品湊成同款
+const SERIES_UNITS: Set<string> = (() => {
+  const set = new Set<string>();
+  for (const [, aliases] of SERIES_ALIASES) {
+    for (const alias of aliases) {
+      for (const unit of extractTokens(alias)) {
+        set.add(unit);
+      }
+    }
+  }
+  return set;
+})();
 
 export function computeMatches(listings: MatchInput[]): MatchPair[] {
   const tokenized = listings.map((l) => {
@@ -152,7 +187,7 @@ export function computeMatches(listings: MatchInput[]): MatchPair[] {
         for (const t of a.tokens) {
           if (b.tokenSet.has(t)) {
             shared++;
-            if (!isScaleToken(t)) sharedDistinctive++;
+            if (!isScaleToken(t) && !SERIES_UNITS.has(t)) sharedDistinctive++;
           }
         }
         if (sharedDistinctive < MIN_SHARED_TOKENS) continue;
