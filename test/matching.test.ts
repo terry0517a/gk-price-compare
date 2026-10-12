@@ -18,16 +18,28 @@ describe("normalizeName", () => {
 });
 
 describe("extractTokens", () => {
-  it("splits on whitespace and drops stopwords", () => {
-    const tokens = extractTokens("【預購】Sun 櫻木花道買鞋 灌籃高手場景系類第三彈");
+  it("splits mixed CJK/latin runs and expands CJK into bigrams", () => {
+    // 「MMLAND喵喵島」黏在一起也要切開成拉丁段＋中文段
+    const tokens = extractTokens("MMLAND喵喵島 龍貓卡西法");
+    expect(tokens).toContain("mmland");
+    expect(tokens).toContain("喵喵");
+    expect(tokens).toContain("喵島");
+    expect(tokens).toContain("龍貓");
+    expect(tokens).toContain("卡西");
+  });
+
+  it("drops marketing noise words before tokenizing", () => {
+    const tokens = extractTokens("【預購】Sun 櫻木花道買鞋 灌籃高手場景系列第三彈");
     expect(tokens).toContain("sun");
-    expect(tokens).toContain("櫻木花道買鞋");
+    expect(tokens).toContain("櫻木");
     expect(tokens).not.toContain("預購");
+    expect(tokens).not.toContain("系列");
+    expect(tokens).not.toContain("第三");
   });
 
   it("deduplicates tokens", () => {
     const tokens = extractTokens("皮卡丘 皮卡丘 寶可夢");
-    expect(tokens.filter((t) => t === "皮卡丘")).toHaveLength(1);
+    expect(tokens.filter((t) => t === "皮卡")).toHaveLength(1);
   });
 });
 
@@ -107,6 +119,39 @@ describe("computeMatches", () => {
     const pairs = computeMatches([
       { id: 10, distributor: "toyer", name: "【預購】海賊王 1/6 羅賓" },
       { id: 11, distributor: "toystation", name: "【現貨秒發】海賊王 1/6 索隆" },
+    ]);
+    expect(pairs).toHaveLength(0);
+  });
+
+  it("matches the same product even when CJK words are glued or extended (real missed case)", () => {
+    const pairs = computeMatches([
+      { id: 10, distributor: "kytoyscollection", name: "【海外現貨】喵喵島 MMLAND 龍貓卡西法" },
+      { id: 261, distributor: "toystation", name: "【現貨秒發】宮崎駿 龍貓卡西法夢幻聯動 X MMLAND喵喵島" },
+    ]);
+    expect(pairs.some((p) => p.listingId === 10 && p.matchedListingId === 261)).toBe(true);
+  });
+
+  it("does not match different products sharing only a long franchise title", () => {
+    const pairs = computeMatches([
+      { id: 198, distributor: "kytoyscollection", name: "【海外現貨】eve工作室 天使菲倫 共鳴芙莉蓮 葬送的芙莉蓮" },
+      { id: 120, distributor: "toystation", name: "【現貨秒發】葬送的芙莉蓮 蛄蛹者 芙莉蓮 X Cookie餅乾" },
+    ]);
+    expect(pairs).toHaveLength(0);
+  });
+
+  it("does not match different products from the same studio and franchise", () => {
+    // 同為喵喵島×吉卜力，但一個是無臉男、一個是龍貓卡西法——不可配對
+    const pairs = computeMatches([
+      {
+        id: 8,
+        distributor: "kytoyscollection",
+        name: "【海外現貨】喵喵島 MMLAND 無臉男 坊寶寶の野餐 神隱少女 宮崎駿",
+      },
+      {
+        id: 261,
+        distributor: "toystation",
+        name: "【現貨秒發】宮崎駿 龍貓卡西法夢幻聯動 X MMLAND喵喵島",
+      },
     ]);
     expect(pairs).toHaveLength(0);
   });
