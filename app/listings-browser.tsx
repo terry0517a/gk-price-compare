@@ -13,6 +13,8 @@ export default function ListingsBrowser({ listings }: { listings: StoredListing[
   const [distributor, setDistributor] = useState("");
   const [stock, setStock] = useState<StockStatus | "">("");
   const [series, setSeries] = useState("");
+  // popular＝維持伺服器給的熱門優先順序；newest＝最新上架
+  const [sort, setSort] = useState<"popular" | "newest">("popular");
   // 一次只顯示一頁，避免首頁無限長；改任何篩選就回到第一頁
   const [limit, setLimit] = useState(PAGE_SIZE);
 
@@ -42,14 +44,20 @@ export default function ListingsBrowser({ listings }: { listings: StoredListing[
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return listings.filter((l) => {
+    const result = listings.filter((l) => {
       if (needle && !l.name.toLowerCase().includes(needle)) return false;
       if (distributor && l.distributor !== distributor) return false;
       if (stock && l.stockStatus !== stock) return false;
       if (series && l.series !== series) return false;
       return true;
     });
-  }, [listings, q, distributor, stock, series]);
+    if (sort === "newest") {
+      result.sort(
+        (a, b) => new Date(b.scrapedAt).getTime() - new Date(a.scrapedAt).getTime(),
+      );
+    }
+    return result;
+  }, [listings, q, distributor, stock, series, sort]);
 
   const hasFilter = q.trim() !== "" || distributor !== "" || stock !== "" || series !== "";
 
@@ -70,7 +78,7 @@ export default function ListingsBrowser({ listings }: { listings: StoredListing[
           placeholder="搜尋商品、角色、工作室…"
           className="glass w-full rounded-lg px-3.5 py-2.5 text-base text-slate-100 placeholder-slate-500 outline-none focus:border-sky-400/50 sm:flex-1 sm:text-sm"
         />
-        <div className="grid grid-cols-3 gap-2 sm:flex sm:gap-2.5">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:gap-2.5">
           <select
             aria-label="代理商"
             className="select w-full min-w-0 sm:w-auto"
@@ -118,6 +126,18 @@ export default function ListingsBrowser({ listings }: { listings: StoredListing[
                 {name}（{count}）
               </option>
             ))}
+          </select>
+          <select
+            aria-label="排序"
+            className="select w-full min-w-0 sm:w-auto"
+            value={sort}
+            onChange={(e) => {
+              setSort(e.target.value as "popular" | "newest");
+              setLimit(PAGE_SIZE);
+            }}
+          >
+            <option value="popular">熱門優先</option>
+            <option value="newest">最新上架</option>
           </select>
         </div>
       </section>

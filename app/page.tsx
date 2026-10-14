@@ -1,5 +1,6 @@
 import { getDb, getAllListings } from "@/lib/db/client";
 import { distributorLabel } from "@/lib/distributors";
+import { seriesRank } from "@/lib/matching";
 import ListingsBrowser from "./listings-browser";
 import HeroBackdrop from "./hero-backdrop";
 import SiteHeader from "./site-header";
@@ -10,8 +11,14 @@ export const dynamic = "force-dynamic";
 export default async function HomePage() {
   const db = await getDb();
   const all = await getAllListings(db);
-  // 首頁只顯示一般分級；性感系與 18+ 各自有專區
-  const visible = all.filter((l) => l.contentRating === "general");
+  // 首頁只顯示一般分級；性感系與 18+ 各自有專區。
+  // 預設「熱門作品優先」：門面要讓人一眼認出這是 GK 比價站
+  const visible = all
+    .filter((l) => l.contentRating === "general")
+    .sort(
+      // 同作品內高價雕像優先：門面放大作，刀架、小配件這類低價小物沉後面
+      (a, b) => seriesRank(a.series) - seriesRank(b.series) || b.price - a.price,
+    );
 
   const distributors = [...new Set(visible.map((l) => l.distributor))].sort();
   const inStockCount = visible.filter((l) => l.stockStatus === "in_stock").length;
@@ -22,13 +29,18 @@ export default async function HomePage() {
       ).toLocaleString("zh-TW", { dateStyle: "short", timeStyle: "short" })
     : "—";
 
-  // 背景裝飾用的 GK 雕像圖：取不同代理商的最新商品各一張
+  // 背景裝飾用的 GK 雕像圖：直接用招牌角色關鍵字挑，一秒認出才有門面效果
+  const ICONIC_CHARACTERS = ["皮卡丘", "悟空", "魯夫", "耿鬼", "佐助", "櫻木花道"];
   const backdropImages: string[] = [];
-  const usedDistributors = new Set<string>();
-  for (const l of visible) {
-    if (!l.imageUrl || usedDistributors.has(l.distributor)) continue;
-    usedDistributors.add(l.distributor);
-    backdropImages.push(l.imageUrl);
+  const usedIds = new Set<number>();
+  for (const character of ICONIC_CHARACTERS) {
+    const pick = visible.find(
+      (l) => l.imageUrl && !usedIds.has(l.id) && l.name.includes(character),
+    );
+    if (pick?.imageUrl) {
+      usedIds.add(pick.id);
+      backdropImages.push(pick.imageUrl);
+    }
     if (backdropImages.length === 2) break;
   }
 

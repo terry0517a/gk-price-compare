@@ -46,6 +46,21 @@ const SERIES_ALIASES: [string, string[]][] = [
 
 export type ContentRating = "general" | "suggestive" | "adult";
 
+// 首頁「熱門優先」排序用：越前面越熱門（台灣 GK 圈主流 IP），
+// 不在清單上的作品與無法辨識作品者沉到最後
+export const POPULAR_SERIES = [
+  "海賊王", "火影忍者", "七龍珠", "灌籃高手", "寶可夢", "咒術迴戰",
+  "鏈鋸人", "進擊的巨人", "間諜家家酒", "東京喰種", "獵人",
+  "葬送的芙莉蓮", "數碼寶貝", "遊戲王", "吉卜力", "銀魂", "原神", "Fate",
+];
+
+const SERIES_RANK = new Map(POPULAR_SERIES.map((s, i) => [s, i]));
+
+export function seriesRank(series: string | null): number {
+  if (!series) return POPULAR_SERIES.length + 1;
+  return SERIES_RANK.get(series) ?? POPULAR_SERIES.length;
+}
+
 const ADULT_KEYWORDS = [
   "色色", "r18", "r-18", "18+", "成人", "矽膠", "可脫", "脫衣",
   "裸", "夜襲", "性感私房",
