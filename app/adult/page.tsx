@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getDb, getAllListings } from "@/lib/db/client";
 import ListingsBrowser from "../listings-browser";
 import ContentGate from "../content-gate";
+import SiteHeader from "../site-header";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,11 @@ export default async function AdultPage() {
   );
 
   return (
-    <ContentGate
+    <>
+      <div className="mx-auto max-w-7xl px-4 pt-5 sm:px-6">
+        <SiteHeader />
+      </div>
+      <ContentGate
       storageKey="gk-adult-confirmed"
       badge="18+"
       title="成人專區"
@@ -47,6 +52,7 @@ export default async function AdultPage() {
           <ListingsBrowser listings={adultListings} />
         )}
       </main>
-    </ContentGate>
+      </ContentGate>
+    </>
   );
 }

@@ -35,4 +35,11 @@ describe("toystation parseProductPage", () => {
     expect(product.stockStatus).toBe("preorder");
     expect(product.imageUrl).toMatch(/^https:\/\//);
   });
+
+  it("extracts the product-description block as plain text", () => {
+    const product = parseProductPage(productFixture);
+    expect(product.description).toContain("尺寸");
+    expect(product.description).toContain("鳴人");
+    expect(product.description).not.toMatch(/<[a-z]+[^>]*>/);
+  });
 });

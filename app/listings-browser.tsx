@@ -6,11 +6,15 @@ import type { StockStatus, StoredListing } from "@/lib/db/client";
 import { distributorLabel } from "@/lib/distributors";
 import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
 
+const PAGE_SIZE = 24;
+
 export default function ListingsBrowser({ listings }: { listings: StoredListing[] }) {
   const [q, setQ] = useState("");
   const [distributor, setDistributor] = useState("");
   const [stock, setStock] = useState<StockStatus | "">("");
   const [series, setSeries] = useState("");
+  // 一次只顯示一頁，避免首頁無限長；改任何篩選就回到第一頁
+  const [limit, setLimit] = useState(PAGE_SIZE);
 
   const distributors = useMemo(() => {
     const counts = new Map<string, number>();
@@ -59,7 +63,10 @@ export default function ListingsBrowser({ listings }: { listings: StoredListing[
         <input
           type="search"
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setLimit(PAGE_SIZE);
+          }}
           placeholder="搜尋商品、角色、工作室…"
           className="glass w-full rounded-lg px-3.5 py-2.5 text-base text-slate-100 placeholder-slate-500 outline-none focus:border-sky-400/50 sm:flex-1 sm:text-sm"
         />
@@ -68,7 +75,10 @@ export default function ListingsBrowser({ listings }: { listings: StoredListing[
             aria-label="代理商"
             className="select w-full min-w-0 sm:w-auto"
             value={distributor}
-            onChange={(e) => setDistributor(e.target.value)}
+            onChange={(e) => {
+              setDistributor(e.target.value);
+              setLimit(PAGE_SIZE);
+            }}
           >
             <option value="">代理商</option>
             {distributors.map(([id, count]) => (
@@ -81,7 +91,10 @@ export default function ListingsBrowser({ listings }: { listings: StoredListing[
             aria-label="庫存狀態"
             className="select w-full min-w-0 sm:w-auto"
             value={stock}
-            onChange={(e) => setStock(e.target.value as StockStatus | "")}
+            onChange={(e) => {
+              setStock(e.target.value as StockStatus | "");
+              setLimit(PAGE_SIZE);
+            }}
           >
             <option value="">狀態</option>
             {(Object.keys(STOCK_LABELS) as StockStatus[]).map((status) => (
@@ -94,7 +107,10 @@ export default function ListingsBrowser({ listings }: { listings: StoredListing[
             aria-label="作品"
             className="select w-full min-w-0 sm:w-auto"
             value={series}
-            onChange={(e) => setSeries(e.target.value)}
+            onChange={(e) => {
+              setSeries(e.target.value);
+              setLimit(PAGE_SIZE);
+            }}
           >
             <option value="">作品</option>
             {seriesList.map(([name, count]) => (
@@ -127,10 +143,10 @@ export default function ListingsBrowser({ listings }: { listings: StoredListing[
       ) : (
         <>
           <p className="mb-3 text-xs text-slate-500">
-            顯示 {filtered.length} / {listings.length} 件
+            符合 {filtered.length} 件，顯示前 {Math.min(limit, filtered.length)} 件
           </p>
           <ul className="rise-in grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
-            {filtered.map((listing) => (
+            {filtered.slice(0, limit).map((listing) => (
               <li
                 key={listing.id}
                 className="glass glass-hover group overflow-hidden rounded-xl"
@@ -173,6 +189,17 @@ export default function ListingsBrowser({ listings }: { listings: StoredListing[
               </li>
             ))}
           </ul>
+          {filtered.length > limit && (
+            <div className="mt-8 text-center">
+              <button
+                type="button"
+                onClick={() => setLimit(limit + PAGE_SIZE)}
+                className="glass glass-hover rounded-lg px-8 py-3 text-sm text-slate-200"
+              >
+                載入更多（還有 {filtered.length - limit} 件）
+              </button>
+            </div>
+          )}
         </>
       )}
     </>

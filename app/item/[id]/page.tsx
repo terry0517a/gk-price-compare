@@ -10,6 +10,8 @@ import { distributorLabel } from "@/lib/distributors";
 import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
 import { RATING_RANK } from "@/lib/matching";
 import ContentGate from "../../content-gate";
+import SiteHeader from "../../site-header";
+import SiteFooter from "../../site-footer";
 
 export const dynamic = "force-dynamic";
 
@@ -44,8 +46,9 @@ export default async function ItemPage({ params }: PageProps) {
         : "/";
 
   const page = (
-    <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
-      <Link href={backHref} className="text-xs text-sky-400 hover:text-sky-300">
+    <main className="mx-auto max-w-5xl px-4 pb-12 pt-5 sm:px-6">
+      <SiteHeader />
+      <Link href={backHref} className="mt-6 inline-block text-xs text-sky-400 hover:text-sky-300">
         ← 返回列表
       </Link>
 
@@ -97,6 +100,18 @@ export default async function ItemPage({ params }: PageProps) {
         </div>
       </section>
 
+      {listing.description && (
+        <details className="glass mt-6 overflow-hidden rounded-xl">
+          <summary className="cursor-pointer select-none px-5 py-4 text-sm font-medium text-slate-200 transition hover:text-sky-300">
+            商品詳細資料
+          </summary>
+          <div className="scan-divider mx-5" />
+          <p className="whitespace-pre-line px-5 py-4 text-sm leading-relaxed text-slate-400">
+            {listing.description}
+          </p>
+        </details>
+      )}
+
       <section className="mt-10">
         <h2 className="text-sm font-medium text-slate-300">其他代理商的可能同款</h2>
         <div className="scan-divider mt-2 mb-5" />
@@ -145,6 +160,8 @@ export default async function ItemPage({ params }: PageProps) {
           「可能同款」由程式比對商品名稱自動產生，僅供參考，下單前請以代理商頁面為準。
         </p>
       </section>
+
+      <SiteFooter />
     </main>
   );
 

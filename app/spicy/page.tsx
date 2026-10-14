@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getDb, getAllListings } from "@/lib/db/client";
 import ListingsBrowser from "../listings-browser";
 import ContentGate from "../content-gate";
+import SiteHeader from "../site-header";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,11 @@ export default async function SpicyPage() {
   );
 
   return (
-    <ContentGate
+    <>
+      <div className="mx-auto max-w-7xl px-4 pt-5 sm:px-6">
+        <SiteHeader />
+      </div>
+      <ContentGate
       storageKey="gk-spicy-confirmed"
       badge="性感系"
       title="性感系專區"
@@ -46,6 +51,7 @@ export default async function SpicyPage() {
           <ListingsBrowser listings={spicyListings} />
         )}
       </main>
-    </ContentGate>
+      </ContentGate>
+    </>
   );
 }

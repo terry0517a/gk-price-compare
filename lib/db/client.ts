@@ -18,6 +18,8 @@ export interface Listing {
   contentRating: ContentRating;
   // auto＝關鍵字自動判定（爬蟲可更新）；manual＝人工分級（永不被自動流程覆蓋）
   ratingSource: "auto" | "manual";
+  // 商品描述（從代理商頁面抓的純文字，可能為 null）
+  description: string | null;
 }
 
 export interface StoredListing extends Listing {
@@ -46,6 +48,9 @@ async function migrate(client: Client): Promise<void> {
     await client.execute(
       "ALTER TABLE listings ADD COLUMN rating_source TEXT NOT NULL DEFAULT 'auto'",
     );
+  }
+  if (!columns.has("description")) {
+    await client.execute("ALTER TABLE listings ADD COLUMN description TEXT");
   }
 }
 
@@ -84,7 +89,7 @@ export function getDb(): Promise<Client> {
 const LISTING_COLUMNS = `id, distributor, name, price, currency,
   stock_status AS stockStatus, source_url AS sourceUrl, image_url AS imageUrl,
   scraped_at AS scrapedAt, series, content_rating AS contentRating,
-  rating_source AS ratingSource`;
+  rating_source AS ratingSource, description`;
 
 function rowToListing(row: Record<string, unknown>): StoredListing {
   return {
@@ -100,13 +105,17 @@ function rowToListing(row: Record<string, unknown>): StoredListing {
     series: row.series === null || row.series === undefined ? null : String(row.series),
     contentRating: (row.contentRating as ContentRating) ?? "general",
     ratingSource: row.ratingSource === "manual" ? "manual" : "auto",
+    description:
+      row.description === null || row.description === undefined
+        ? null
+        : String(row.description),
   };
 }
 
 export async function upsertListing(database: Client, listing: Listing): Promise<void> {
   await database.execute({
-    sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at, series, content_rating, rating_source)
-          VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt, :series, :contentRating, :ratingSource)
+    sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at, series, content_rating, rating_source, description)
+          VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt, :series, :contentRating, :ratingSource, :description)
           ON CONFLICT(distributor, source_url) DO UPDATE SET
             name = excluded.name,
             price = excluded.price,
@@ -115,6 +124,7 @@ export async function upsertListing(database: Client, listing: Listing): Promise
             image_url = excluded.image_url,
             scraped_at = excluded.scraped_at,
             series = excluded.series,
+            description = excluded.description,
             content_rating = CASE WHEN listings.rating_source = 'manual'
                                   THEN listings.content_rating
                                   ELSE excluded.content_rating END,
@@ -133,6 +143,7 @@ export async function upsertListing(database: Client, listing: Listing): Promise
       series: listing.series,
       contentRating: listing.contentRating,
       ratingSource: listing.ratingSource,
+      description: listing.description,
     },
   });
 }
@@ -164,7 +175,7 @@ export async function getMatchesForListing(
     sql: `SELECT listings.id AS id, distributor, name, price, currency,
             stock_status AS stockStatus, source_url AS sourceUrl, image_url AS imageUrl,
             scraped_at AS scrapedAt, series, content_rating AS contentRating,
-            rating_source AS ratingSource, m.score AS score
+            rating_source AS ratingSource, description, m.score AS score
           FROM listing_matches m
           JOIN listings ON listings.id = m.matched_listing_id
           WHERE m.listing_id = :id

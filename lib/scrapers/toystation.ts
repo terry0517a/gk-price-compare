@@ -1,5 +1,5 @@
 import * as cheerio from "cheerio";
-import type { ScrapedProduct } from "./types";
+import { normalizeDescription, type ScrapedProduct } from "./types";
 
 const BASE_URL = "https://www.toystation.com.tw";
 
@@ -41,11 +41,13 @@ export function parseProductPage(html: string): ScrapedProduct {
 
   const name = variants[0].name;
   const imageMatch = html.match(/<meta property="og:image" content="([^"]+)"/);
+  const descriptionHtml = cheerio.load(html)(".product-description").html();
 
   return {
     name,
     price: Math.min(...prices),
     stockStatus: name.includes("預購") ? "preorder" : "in_stock",
     imageUrl: imageMatch ? imageMatch[1] : null,
+    description: normalizeDescription(descriptionHtml),
   };
 }

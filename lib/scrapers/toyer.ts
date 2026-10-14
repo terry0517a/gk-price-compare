@@ -1,4 +1,4 @@
-import type { ScrapedProduct } from "./types";
+import { normalizeDescription, type ScrapedProduct } from "./types";
 
 export function extractProductUrlsFromSitemap(xml: string, limit?: number): string[] {
   const urls = new Set<string>();
@@ -17,6 +17,7 @@ export function parseProductPage(html: string): ScrapedProduct {
   let data: {
     name?: string;
     image?: string;
+    description?: string;
     offers?: { price?: string | number; availability?: string };
   } | null = null;
 
@@ -56,5 +57,6 @@ export function parseProductPage(html: string): ScrapedProduct {
     price: Number(data.offers.price),
     stockStatus,
     imageUrl: data.image ?? null,
+    description: normalizeDescription(data.description),
   };
 }

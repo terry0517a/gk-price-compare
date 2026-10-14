@@ -40,6 +40,11 @@ describe("toyer parseProductPage", () => {
     expect(product.imageUrl).toMatch(/^https:\/\//);
   });
 
+  it("extracts the JSON-LD description", () => {
+    const product = parseProductPage(productFixture);
+    expect(product.description).toContain("已含進口稅金");
+  });
+
   it("marks 結單 items as sold_out even if the name also says 預購", () => {
     // 以 parse 出的實際商品名為錨點替換，避免誤改 fixture 裡其他 JSON 的 name 欄位
     const baseName = parseProductPage(productFixture).name;
