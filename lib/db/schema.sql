@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS listings (
   series TEXT,
   content_rating TEXT NOT NULL DEFAULT 'general',
   rating_source TEXT NOT NULL DEFAULT 'auto',
+  description TEXT,
   UNIQUE(distributor, source_url)
 );
 

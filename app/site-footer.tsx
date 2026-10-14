@@ -1,0 +1,67 @@
+import Link from "next/link";
+import { DISTRIBUTOR_INFO, distributorLabel } from "@/lib/distributors";
+import { LogoMark } from "./site-header";
+
+const CONTACT_EMAIL = "gkcollectorwork@gmail.com";
+
+// 全站共用頁尾：品牌、聯絡方式、分區入口、免責聲明
+export default function SiteFooter() {
+  const distributorNames = Object.keys(DISTRIBUTOR_INFO)
+    .map((id) => distributorLabel(id))
+    .join("、");
+
+  return (
+    <footer className="mt-16">
+      <div className="scan-divider mb-6" />
+      <div className="grid gap-6 sm:grid-cols-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <LogoMark size={18} />
+            <span className="font-mono text-xs tracking-[0.22em] text-slate-300">
+              GK PRICE RADAR
+            </span>
+          </div>
+          <p className="mt-2 text-xs leading-relaxed text-slate-500">
+            GK 雕像比價雷達
+            <span className="ml-2 font-mono text-[10px] text-slate-600">v0.7</span>
+          </p>
+        </div>
+
+        <div>
+          <p className="overline-label">分區</p>
+          <ul className="mt-2 space-y-1.5 text-xs">
+            <li>
+              <Link href="/" className="text-slate-400 hover:text-slate-200">
+                全部商品
+              </Link>
+            </li>
+            <li>
+              <Link href="/spicy" className="text-slate-400 hover:text-slate-200">
+                性感系專區
+              </Link>
+            </li>
+            <li>
+              <Link href="/adult" className="text-slate-400 hover:text-slate-200">
+                成人專區（18+）
+              </Link>
+            </li>
+          </ul>
+        </div>
+
+        <div>
+          <p className="overline-label">聯絡</p>
+          <p className="mt-2 text-xs leading-relaxed text-slate-400">
+            對資料或網站有任何問題，歡迎來信：
+            <br />
+            <a href={`mailto:${CONTACT_EMAIL}`} className="text-sky-400 hover:text-sky-300">
+              {CONTACT_EMAIL}
+            </a>
+          </p>
+        </div>
+      </div>
+      <p className="mt-6 text-[11px] leading-relaxed text-slate-600">
+        目前涵蓋 {distributorNames}，未涵蓋全部市場；價格與庫存以代理商官網為準。本站僅為比價工具，非銷售方，不經手任何交易。
+      </p>
+    </footer>
+  );
+}

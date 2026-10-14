@@ -1,5 +1,5 @@
 import * as cheerio from "cheerio";
-import type { ScrapedProduct } from "./types";
+import { normalizeDescription, type ScrapedProduct } from "./types";
 
 const BASE_URL = "https://kytoyscollection.easy.co";
 
@@ -43,5 +43,6 @@ export function parseProductPage(html: string): ScrapedProduct {
     price: Number(data.price),
     stockStatus,
     imageUrl,
+    description: normalizeDescription(data.description),
   };
 }

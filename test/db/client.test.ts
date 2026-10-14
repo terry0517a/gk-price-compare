@@ -27,6 +27,7 @@ function makeListing(overrides: Partial<Listing> = {}): Listing {
     series: null,
     contentRating: "general" as const,
     ratingSource: "auto" as const,
+    description: null,
     ...overrides,
   };
 }
@@ -43,6 +44,12 @@ describe("db client", () => {
     const [row] = await getAllListings(db);
     expect(row.series).toBe("海賊王");
     expect(row.contentRating).toBe("adult");
+  });
+
+  it("round-trips description", async () => {
+    await upsertListing(db, makeListing({ description: "比例：1/10\n材質：PU+樹脂" }));
+    const [row] = await getAllListings(db);
+    expect(row.description).toBe("比例：1/10\n材質：PU+樹脂");
   });
 
   it("getListingById returns the listing or null", async () => {
