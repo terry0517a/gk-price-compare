@@ -1,11 +1,36 @@
 import type { StockStatus } from "../db/client";
 
+export interface ProductVariant {
+  label: string;
+  price: number;
+}
+
 export interface ScrapedProduct {
   name: string;
   price: number;
   stockStatus: StockStatus;
   imageUrl: string | null;
   description: string | null;
+  // 多版本（比例/款式/訂金與總價…）；單一版本時為 null
+  variants: ProductVariant[] | null;
+}
+
+// 版本清單去重並檢查：少於兩個不同版本就視為單一版本（null）
+export function normalizeVariants(
+  raw: { label?: unknown; price?: unknown }[],
+): ProductVariant[] | null {
+  const seen = new Set<string>();
+  const variants: ProductVariant[] = [];
+  for (const v of raw) {
+    const label = String(v.label ?? "").trim();
+    const price = Number(v.price);
+    if (!label || !Number.isFinite(price) || price <= 0) continue;
+    const key = `${label}|${price}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    variants.push({ label, price });
+  }
+  return variants.length >= 2 ? variants : null;
 }
 
 // 把商品描述的 HTML 轉成可讀純文字：區塊標籤換行、其餘標籤剝除、常見實體解碼

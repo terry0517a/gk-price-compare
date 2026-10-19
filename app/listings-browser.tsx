@@ -203,6 +203,9 @@ export default function ListingsBrowser({ listings }: { listings: StoredListing[
                     </h2>
                     <p className="mt-2 text-base font-semibold text-slate-50 sm:text-lg">
                       NT$ {listing.price.toLocaleString()}
+                      {listing.variants && (
+                        <span className="text-xs font-normal text-slate-500"> 起</span>
+                      )}
                     </p>
                   </div>
                 </Link>

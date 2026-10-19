@@ -86,6 +86,9 @@ export default async function ItemPage({ params }: PageProps) {
           <p className="mt-4 text-3xl font-bold text-slate-50">
             <span className="text-sm font-normal text-slate-500">NT$ </span>
             {listing.price.toLocaleString()}
+            {listing.variants && (
+              <span className="text-sm font-normal text-slate-500"> 起</span>
+            )}
           </p>
           <p className="mt-1 text-[11px] text-slate-600">更新於 {formatTime(listing.scrapedAt)}</p>
 
@@ -99,6 +102,26 @@ export default async function ItemPage({ params }: PageProps) {
           </a>
         </div>
       </section>
+
+      {listing.variants && (
+        <section className="glass mt-6 overflow-hidden rounded-xl">
+          <h2 className="px-5 pt-4 text-sm font-medium text-slate-200">版本與價格</h2>
+          <div className="scan-divider mx-5 mt-3" />
+          <ul className="px-5 py-2">
+            {listing.variants.map((v) => (
+              <li
+                key={`${v.label}-${v.price}`}
+                className="flex items-baseline justify-between gap-4 border-b border-slate-400/10 py-2.5 last:border-0"
+              >
+                <span className="text-sm text-slate-400">{v.label}</span>
+                <span className="shrink-0 text-sm font-semibold text-slate-100">
+                  NT$ {v.price.toLocaleString()}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {listing.description && (
         <details className="glass mt-6 overflow-hidden rounded-xl">

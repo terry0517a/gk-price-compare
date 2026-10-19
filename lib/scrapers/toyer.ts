@@ -58,5 +58,7 @@ export function parseProductPage(html: string): ScrapedProduct {
     stockStatus,
     imageUrl: data.image ?? null,
     description: normalizeDescription(data.description),
+    // toyer 頁面沒有版本結構
+    variants: null,
   };
 }

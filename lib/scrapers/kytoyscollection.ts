@@ -1,5 +1,5 @@
 import * as cheerio from "cheerio";
-import { normalizeDescription, type ScrapedProduct } from "./types";
+import { normalizeDescription, normalizeVariants, type ScrapedProduct } from "./types";
 
 const BASE_URL = "https://kytoyscollection.easy.co";
 
@@ -44,5 +44,12 @@ export function parseProductPage(html: string): ScrapedProduct {
     stockStatus,
     imageUrl,
     description: normalizeDescription(data.description),
+    // easy.co 的 variant 價格單位是「分」
+    variants: normalizeVariants(
+      (data.variants ?? []).map((v: { title?: string; name?: string; price?: number }) => ({
+        label: v.title ?? v.name,
+        price: Number(v.price) / 100,
+      })),
+    ),
   };
 }

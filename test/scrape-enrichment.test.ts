@@ -25,6 +25,7 @@ function listing(distributor: string, name: string): Listing {
     ratingSource: "auto" as const,
     description: null,
     isFeatured: false,
+    variants: null,
   };
 }
 

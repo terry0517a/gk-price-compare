@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS listings (
   rating_source TEXT NOT NULL DEFAULT 'auto',
   description TEXT,
   is_featured INTEGER NOT NULL DEFAULT 0,
+  variants_json TEXT,
   UNIQUE(distributor, source_url)
 );
 

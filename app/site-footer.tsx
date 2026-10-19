@@ -23,7 +23,7 @@ export default function SiteFooter() {
           </div>
           <p className="mt-2 text-xs leading-relaxed text-slate-500">
             GK 雕像比價雷達
-            <span className="ml-2 font-mono text-[10px] text-slate-600">v0.9</span>
+            <span className="ml-2 font-mono text-[10px] text-slate-600">v1.0</span>
           </p>
         </div>
 
