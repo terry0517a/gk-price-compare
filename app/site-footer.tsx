@@ -23,7 +23,7 @@ export default function SiteFooter() {
           </div>
           <p className="mt-2 text-xs leading-relaxed text-slate-500">
             GK 雕像比價雷達
-            <span className="ml-2 font-mono text-[10px] text-slate-600">v1.0</span>
+            <span className="ml-2 font-mono text-[10px] text-slate-600">v1.1</span>
           </p>
         </div>
 
@@ -51,7 +51,12 @@ export default function SiteFooter() {
         <div>
           <p className="overline-label">聯絡</p>
           <p className="mt-2 text-xs leading-relaxed text-slate-400">
-            對資料或網站有任何問題，歡迎來信：
+            發現問題或有建議？{" "}
+            <Link href="/feedback" className="text-sky-400 hover:text-sky-300">
+              填寫回報表單
+            </Link>
+            <br />
+            或直接來信：
             <br />
             <a href={`mailto:${CONTACT_EMAIL}`} className="text-sky-400 hover:text-sky-300">
               {CONTACT_EMAIL}

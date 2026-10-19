@@ -22,6 +22,9 @@ export default function SiteHeader() {
         </span>
       </Link>
       <nav className="flex items-center gap-4 text-xs">
+        <Link href="/feedback" className="text-slate-400 transition hover:text-slate-200">
+          回報
+        </Link>
         <Link href="/spicy" className="text-slate-400 transition hover:text-slate-200">
           性感系
         </Link>
