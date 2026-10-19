@@ -33,8 +33,9 @@ export default async function HomePage() {
       ).toLocaleString("zh-TW", { dateStyle: "short", timeStyle: "short" })
     : "—";
 
-  // 背景裝飾用的 GK 雕像圖：直接用招牌角色關鍵字挑，一秒認出才有門面效果
-  const ICONIC_CHARACTERS = ["皮卡丘", "悟空", "魯夫", "耿鬼", "佐助", "櫻木花道"];
+  // 背景裝飾用的 GK 雕像圖：直接用招牌角色關鍵字挑，一秒認出才有門面效果。
+  // 耿鬼的深底棚拍圖與網站背景融合最好；皮卡丘現有圖是海報（主體偏置＋標語）故排最後
+  const ICONIC_CHARACTERS = ["耿鬼", "悟空", "魯夫", "可達鴨", "佐助", "皮卡丘"];
   const backdropImages: string[] = [];
   const usedIds = new Set<number>();
   for (const character of ICONIC_CHARACTERS) {
