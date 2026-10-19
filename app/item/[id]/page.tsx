@@ -77,6 +77,11 @@ export default async function ItemPage({ params }: PageProps) {
                 {listing.series}
               </span>
             )}
+            {listing.variants && (
+              <span className="rounded border border-sky-400/40 px-2 py-0.5 text-[11px] text-sky-400">
+                {listing.variants.length} 個版本
+              </span>
+            )}
           </div>
 
           <h1 className="mt-3 text-lg font-semibold leading-snug text-slate-100 sm:text-xl">

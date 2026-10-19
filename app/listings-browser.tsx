@@ -197,6 +197,11 @@ export default function ListingsBrowser({ listings }: { listings: StoredListing[
                     <p className="text-[11px] text-slate-500">
                       {distributorLabel(listing.distributor)}
                       {listing.series && <span> · {listing.series}</span>}
+                      {listing.variants && (
+                        <span className="ml-1.5 rounded border border-sky-400/30 px-1.5 py-px text-[10px] text-sky-400">
+                          {listing.variants.length} 個版本
+                        </span>
+                      )}
                     </p>
                     <h2 className="mt-1 line-clamp-2 min-h-[2.6em] text-[13px] leading-snug text-slate-200 sm:text-sm">
                       {displayName(listing.name)}
