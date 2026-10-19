@@ -20,6 +20,8 @@ export interface Listing {
   ratingSource: "auto" | "manual";
   // 商品描述（從代理商頁面抓的純文字，可能為 null）
   description: string | null;
+  // 人工精選門面商品：首頁置頂，爬蟲不會覆蓋
+  isFeatured: boolean;
 }
 
 export interface StoredListing extends Listing {
@@ -51,6 +53,11 @@ async function migrate(client: Client): Promise<void> {
   }
   if (!columns.has("description")) {
     await client.execute("ALTER TABLE listings ADD COLUMN description TEXT");
+  }
+  if (!columns.has("is_featured")) {
+    await client.execute(
+      "ALTER TABLE listings ADD COLUMN is_featured INTEGER NOT NULL DEFAULT 0",
+    );
   }
 }
 
@@ -89,7 +96,7 @@ export function getDb(): Promise<Client> {
 const LISTING_COLUMNS = `id, distributor, name, price, currency,
   stock_status AS stockStatus, source_url AS sourceUrl, image_url AS imageUrl,
   scraped_at AS scrapedAt, series, content_rating AS contentRating,
-  rating_source AS ratingSource, description`;
+  rating_source AS ratingSource, description, is_featured AS isFeatured`;
 
 function rowToListing(row: Record<string, unknown>): StoredListing {
   return {
@@ -109,13 +116,14 @@ function rowToListing(row: Record<string, unknown>): StoredListing {
       row.description === null || row.description === undefined
         ? null
         : String(row.description),
+    isFeatured: Number(row.isFeatured) === 1,
   };
 }
 
 export async function upsertListing(database: Client, listing: Listing): Promise<void> {
   await database.execute({
-    sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at, series, content_rating, rating_source, description)
-          VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt, :series, :contentRating, :ratingSource, :description)
+    sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at, series, content_rating, rating_source, description, is_featured)
+          VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt, :series, :contentRating, :ratingSource, :description, :isFeatured)
           ON CONFLICT(distributor, source_url) DO UPDATE SET
             name = excluded.name,
             price = excluded.price,
@@ -144,6 +152,7 @@ export async function upsertListing(database: Client, listing: Listing): Promise
       contentRating: listing.contentRating,
       ratingSource: listing.ratingSource,
       description: listing.description,
+      isFeatured: listing.isFeatured ? 1 : 0,
     },
   });
 }
@@ -175,7 +184,8 @@ export async function getMatchesForListing(
     sql: `SELECT listings.id AS id, distributor, name, price, currency,
             stock_status AS stockStatus, source_url AS sourceUrl, image_url AS imageUrl,
             scraped_at AS scrapedAt, series, content_rating AS contentRating,
-            rating_source AS ratingSource, description, m.score AS score
+            rating_source AS ratingSource, description,
+            is_featured AS isFeatured, m.score AS score
           FROM listing_matches m
           JOIN listings ON listings.id = m.matched_listing_id
           WHERE m.listing_id = :id
@@ -218,6 +228,17 @@ export async function setManualRating(
 
 // 每個 INSERT 塞多列，避免幾千組配對變成幾千條語句（遠端 Turso 會非常慢）
 const MATCH_INSERT_CHUNK = 100;
+
+export async function setFeatured(
+  database: Client,
+  id: number,
+  featured: boolean,
+): Promise<void> {
+  await database.execute({
+    sql: "UPDATE listings SET is_featured = :featured WHERE id = :id",
+    args: { id, featured: featured ? 1 : 0 },
+  });
+}
 
 export async function replaceAllMatches(
   database: Client,

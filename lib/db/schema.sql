@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS listings (
   content_rating TEXT NOT NULL DEFAULT 'general',
   rating_source TEXT NOT NULL DEFAULT 'auto',
   description TEXT,
+  is_featured INTEGER NOT NULL DEFAULT 0,
   UNIQUE(distributor, source_url)
 );
 

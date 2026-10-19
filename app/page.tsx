@@ -16,8 +16,12 @@ export default async function HomePage() {
   const visible = all
     .filter((l) => l.contentRating === "general")
     .sort(
-      // 同作品內高價雕像優先：門面放大作，刀架、小配件這類低價小物沉後面
-      (a, b) => seriesRank(a.series) - seriesRank(b.series) || b.price - a.price,
+      // 人工精選的門面商品永遠最前；其後依作品熱門度、同作品內高價雕像優先，
+      // 刀架、小配件、灰模打樣這類「看不出是什麼」的沉後面
+      (a, b) =>
+        Number(b.isFeatured) - Number(a.isFeatured) ||
+        seriesRank(a.series) - seriesRank(b.series) ||
+        b.price - a.price,
     );
 
   const distributors = [...new Set(visible.map((l) => l.distributor))].sort();

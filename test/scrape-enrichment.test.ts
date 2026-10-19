@@ -24,6 +24,7 @@ function listing(distributor: string, name: string): Listing {
     contentRating: "general" as const,
     ratingSource: "auto" as const,
     description: null,
+    isFeatured: false,
   };
 }
 
