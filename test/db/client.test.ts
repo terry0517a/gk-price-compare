@@ -10,6 +10,7 @@ import {
   getMatchesForListing,
   updateListingEnrichment,
   setManualRating,
+  setFeatured,
   replaceAllMatches,
   type Listing,
 } from "../../lib/db/client";
@@ -28,6 +29,7 @@ function makeListing(overrides: Partial<Listing> = {}): Listing {
     contentRating: "general" as const,
     ratingSource: "auto" as const,
     description: null,
+    isFeatured: false,
     ...overrides,
   };
 }
@@ -102,6 +104,21 @@ describe("db client", () => {
     expect(after?.price).toBe(1200);
     expect(after?.contentRating).toBe("suggestive");
     expect(after?.ratingSource).toBe("manual");
+  });
+
+  it("setFeatured marks an item and re-upserts keep the flag", async () => {
+    const base = makeListing({ sourceUrl: "https://example.com/f" });
+    await upsertListing(db, base);
+    const [row] = await getAllListings(db);
+
+    await setFeatured(db, row.id, true);
+    expect((await getListingById(db, row.id))?.isFeatured).toBe(true);
+
+    // 爬蟲重抓不得清掉精選標記
+    await upsertListing(db, { ...base, price: 999 });
+    const after = await getListingById(db, row.id);
+    expect(after?.price).toBe(999);
+    expect(after?.isFeatured).toBe(true);
   });
 
   it("migrates legacy is_adult=1 rows into content_rating='adult'", async () => {
