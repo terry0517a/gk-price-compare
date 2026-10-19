@@ -1,5 +1,5 @@
 import * as cheerio from "cheerio";
-import { normalizeDescription, type ScrapedProduct } from "./types";
+import { normalizeDescription, normalizeVariants, type ScrapedProduct } from "./types";
 
 const BASE_URL = "https://www.toystation.com.tw";
 
@@ -25,9 +25,8 @@ export function parseProductPage(html: string): ScrapedProduct {
     throw new Error("Could not find gtmProducts JSON on page");
   }
 
-  const variants: Array<{ name?: string; price?: string | number }> = JSON.parse(
-    match[1],
-  );
+  const variants: Array<{ name?: string; price?: string | number; variant?: string }> =
+    JSON.parse(match[1]);
   if (variants.length === 0 || !variants[0].name) {
     throw new Error("gtmProducts JSON contains no usable variants");
   }
@@ -49,5 +48,8 @@ export function parseProductPage(html: string): ScrapedProduct {
     stockStatus: name.includes("預購") ? "preorder" : "in_stock",
     imageUrl: imageMatch ? imageMatch[1] : null,
     description: normalizeDescription(descriptionHtml),
+    variants: normalizeVariants(
+      variants.map((v) => ({ label: v.variant ?? v.name, price: v.price })),
+    ),
   };
 }

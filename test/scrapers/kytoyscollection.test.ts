@@ -17,6 +17,11 @@ describe("kytoyscollection parseProductPage", () => {
     expect(product.imageUrl).toMatch(/^https?:\/\//);
   });
 
+  it("returns null variants when there is only one variant", () => {
+    const product = parseProductPage(productFixture);
+    expect(product.variants).toBeNull();
+  });
+
   it("extracts a plain-text description with entities decoded", () => {
     const product = parseProductPage(productFixture);
     expect(product.description).toContain("比例：1/10");

@@ -30,6 +30,7 @@ function makeListing(overrides: Partial<Listing> = {}): Listing {
     ratingSource: "auto" as const,
     description: null,
     isFeatured: false,
+    variants: null,
     ...overrides,
   };
 }
@@ -52,6 +53,16 @@ describe("db client", () => {
     await upsertListing(db, makeListing({ description: "比例：1/10\n材質：PU+樹脂" }));
     const [row] = await getAllListings(db);
     expect(row.description).toBe("比例：1/10\n材質：PU+樹脂");
+  });
+
+  it("round-trips the variant list", async () => {
+    const variants = [
+      { label: "預購訂金", price: 4180 },
+      { label: "預購總價", price: 8360 },
+    ];
+    await upsertListing(db, makeListing({ variants }));
+    const [row] = await getAllListings(db);
+    expect(row.variants).toEqual(variants);
   });
 
   it("getListingById returns the listing or null", async () => {

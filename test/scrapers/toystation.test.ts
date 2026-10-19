@@ -36,6 +36,18 @@ describe("toystation parseProductPage", () => {
     expect(product.imageUrl).toMatch(/^https:\/\//);
   });
 
+  it("extracts the variant list with labels and prices", () => {
+    const product = parseProductPage(productFixture);
+    expect(product.variants).not.toBeNull();
+    expect(product.variants!.length).toBe(6);
+    expect(product.variants).toContainEqual({
+      label: "預購總價(需補國際運費)套入",
+      price: 16520,
+    });
+    // 商品主價格維持最低版本價
+    expect(product.price).toBe(4180);
+  });
+
   it("extracts the product-description block as plain text", () => {
     const product = parseProductPage(productFixture);
     expect(product.description).toContain("尺寸");

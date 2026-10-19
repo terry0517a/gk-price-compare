@@ -158,6 +158,7 @@ export async function runScrape(limit?: number): Promise<ScrapeSummary> {
           ratingSource: "auto",
           description: product.description,
           isFeatured: false,
+          variants: product.variants,
         });
         success++;
         items.push({

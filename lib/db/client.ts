@@ -2,6 +2,7 @@ import { createClient, type Client } from "@libsql/client";
 import fs from "node:fs";
 import path from "node:path";
 import type { ContentRating } from "../matching";
+import type { ProductVariant } from "../scrapers/types";
 
 export type StockStatus = "in_stock" | "sold_out" | "preorder";
 
@@ -22,6 +23,8 @@ export interface Listing {
   description: string | null;
   // 人工精選門面商品：首頁置頂，爬蟲不會覆蓋
   isFeatured: boolean;
+  // 多版本（JSON 存於 variants_json；單一版本為 null）
+  variants: ProductVariant[] | null;
 }
 
 export interface StoredListing extends Listing {
@@ -58,6 +61,9 @@ async function migrate(client: Client): Promise<void> {
     await client.execute(
       "ALTER TABLE listings ADD COLUMN is_featured INTEGER NOT NULL DEFAULT 0",
     );
+  }
+  if (!columns.has("variants_json")) {
+    await client.execute("ALTER TABLE listings ADD COLUMN variants_json TEXT");
   }
 }
 
@@ -96,7 +102,18 @@ export function getDb(): Promise<Client> {
 const LISTING_COLUMNS = `id, distributor, name, price, currency,
   stock_status AS stockStatus, source_url AS sourceUrl, image_url AS imageUrl,
   scraped_at AS scrapedAt, series, content_rating AS contentRating,
-  rating_source AS ratingSource, description, is_featured AS isFeatured`;
+  rating_source AS ratingSource, description, is_featured AS isFeatured,
+  variants_json AS variantsJson`;
+
+function parseVariants(raw: unknown): ProductVariant[] | null {
+  if (typeof raw !== "string" || !raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 
 function rowToListing(row: Record<string, unknown>): StoredListing {
   return {
@@ -117,13 +134,14 @@ function rowToListing(row: Record<string, unknown>): StoredListing {
         ? null
         : String(row.description),
     isFeatured: Number(row.isFeatured) === 1,
+    variants: parseVariants(row.variantsJson),
   };
 }
 
 export async function upsertListing(database: Client, listing: Listing): Promise<void> {
   await database.execute({
-    sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at, series, content_rating, rating_source, description, is_featured)
-          VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt, :series, :contentRating, :ratingSource, :description, :isFeatured)
+    sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at, series, content_rating, rating_source, description, is_featured, variants_json)
+          VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt, :series, :contentRating, :ratingSource, :description, :isFeatured, :variantsJson)
           ON CONFLICT(distributor, source_url) DO UPDATE SET
             name = excluded.name,
             price = excluded.price,
@@ -133,6 +151,7 @@ export async function upsertListing(database: Client, listing: Listing): Promise
             scraped_at = excluded.scraped_at,
             series = excluded.series,
             description = excluded.description,
+            variants_json = excluded.variants_json,
             content_rating = CASE WHEN listings.rating_source = 'manual'
                                   THEN listings.content_rating
                                   ELSE excluded.content_rating END,
@@ -153,6 +172,7 @@ export async function upsertListing(database: Client, listing: Listing): Promise
       ratingSource: listing.ratingSource,
       description: listing.description,
       isFeatured: listing.isFeatured ? 1 : 0,
+      variantsJson: listing.variants ? JSON.stringify(listing.variants) : null,
     },
   });
 }
@@ -185,7 +205,7 @@ export async function getMatchesForListing(
             stock_status AS stockStatus, source_url AS sourceUrl, image_url AS imageUrl,
             scraped_at AS scrapedAt, series, content_rating AS contentRating,
             rating_source AS ratingSource, description,
-            is_featured AS isFeatured, m.score AS score
+            is_featured AS isFeatured, variants_json AS variantsJson, m.score AS score
           FROM listing_matches m
           JOIN listings ON listings.id = m.matched_listing_id
           WHERE m.listing_id = :id
