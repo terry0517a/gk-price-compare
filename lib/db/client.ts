@@ -277,3 +277,34 @@ export async function replaceAllMatches(
   }
   await database.batch(statements, "write");
 }
+
+export interface FeedbackEntry {
+  id: number;
+  message: string;
+  contact: string | null;
+  createdAt: string;
+}
+
+export async function insertFeedback(
+  database: Client,
+  message: string,
+  contact: string | null,
+): Promise<void> {
+  await database.execute({
+    sql: `INSERT INTO feedback (message, contact, created_at)
+          VALUES (:message, :contact, :createdAt)`,
+    args: { message, contact, createdAt: new Date().toISOString() },
+  });
+}
+
+export async function listFeedback(database: Client): Promise<FeedbackEntry[]> {
+  const result = await database.execute(
+    "SELECT id, message, contact, created_at AS createdAt FROM feedback ORDER BY id DESC",
+  );
+  return result.rows.map((row) => ({
+    id: Number(row.id),
+    message: String(row.message),
+    contact: row.contact === null ? null : String(row.contact),
+    createdAt: String(row.createdAt),
+  }));
+}

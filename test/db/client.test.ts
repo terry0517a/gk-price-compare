@@ -11,6 +11,8 @@ import {
   updateListingEnrichment,
   setManualRating,
   setFeatured,
+  insertFeedback,
+  listFeedback,
   replaceAllMatches,
   type Listing,
 } from "../../lib/db/client";
@@ -130,6 +132,17 @@ describe("db client", () => {
     const after = await getListingById(db, row.id);
     expect(after?.price).toBe(999);
     expect(after?.isFeatured).toBe(true);
+  });
+
+  it("stores and lists feedback newest-first", async () => {
+    await insertFeedback(db, "搜尋功能很好用", null);
+    await insertFeedback(db, "希望增加駿河屋", "line: terry123");
+    const rows = await listFeedback(db);
+    expect(rows).toHaveLength(2);
+    expect(rows[0].message).toBe("希望增加駿河屋");
+    expect(rows[0].contact).toBe("line: terry123");
+    expect(rows[1].contact).toBeNull();
+    expect(rows[0].createdAt).toBeTruthy();
   });
 
   it("migrates legacy is_adult=1 rows into content_rating='adult'", async () => {

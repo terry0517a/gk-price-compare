@@ -26,3 +26,10 @@ CREATE TABLE IF NOT EXISTS listing_matches (
 
 CREATE INDEX IF NOT EXISTS idx_listing_matches_listing
   ON listing_matches (listing_id);
+
+CREATE TABLE IF NOT EXISTS feedback (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  message TEXT NOT NULL,
+  contact TEXT,
+  created_at TEXT NOT NULL
+);
