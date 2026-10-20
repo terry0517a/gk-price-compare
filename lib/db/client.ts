@@ -308,3 +308,26 @@ export async function listFeedback(database: Client): Promise<FeedbackEntry[]> {
     createdAt: String(row.createdAt),
   }));
 }
+
+// 「可比價」組合：同款商品在兩家代理商各一筆，一組只回傳一次（listing_id < matched_listing_id）
+export interface ComparablePair {
+  a: StoredListing;
+  b: StoredListing;
+  score: number;
+}
+
+export async function getComparablePairs(database: Client): Promise<ComparablePair[]> {
+  const result = await database.execute(
+    `SELECT m.listing_id AS aId, m.matched_listing_id AS bId, m.score AS score
+     FROM listing_matches m
+     WHERE m.listing_id < m.matched_listing_id
+     ORDER BY m.score DESC`,
+  );
+  const pairs: ComparablePair[] = [];
+  for (const row of result.rows) {
+    const a = await getListingById(database, Number(row.aId));
+    const b = await getListingById(database, Number(row.bId));
+    if (a && b) pairs.push({ a, b, score: Number(row.score) });
+  }
+  return pairs;
+}

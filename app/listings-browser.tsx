@@ -8,11 +8,20 @@ import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
 
 const PAGE_SIZE = 24;
 
-export default function ListingsBrowser({ listings }: { listings: StoredListing[] }) {
-  const [q, setQ] = useState("");
+export default function ListingsBrowser({
+  listings,
+  initialQ = "",
+  initialSeries = "",
+}: {
+  listings: StoredListing[];
+  initialQ?: string;
+  initialSeries?: string;
+}) {
+  // 搜尋框在全站頂欄（送出後以 ?q= 回到首頁），這裡接手初始值並提供清除
+  const [q, setQ] = useState(initialQ);
   const [distributor, setDistributor] = useState("");
   const [stock, setStock] = useState<StockStatus | "">("");
-  const [series, setSeries] = useState("");
+  const [series, setSeries] = useState(initialSeries);
   // popular＝維持伺服器給的熱門優先順序；newest＝最新上架
   const [sort, setSort] = useState<"popular" | "newest">("popular");
   // 一次只顯示一頁，避免首頁無限長；改任何篩選就回到第一頁
@@ -66,19 +75,21 @@ export default function ListingsBrowser({ listings }: { listings: StoredListing[
 
   return (
     <>
-      {/* 工具列：搜尋＋三個下拉選單，一列排完 */}
-      <section className="mb-6 flex flex-col gap-2.5 sm:flex-row sm:items-center">
-        <input
-          type="search"
-          value={q}
-          onChange={(e) => {
-            setQ(e.target.value);
-            setLimit(PAGE_SIZE);
-          }}
-          placeholder="搜尋商品、角色、工作室…"
-          className="glass w-full rounded-lg px-3.5 py-2.5 text-base text-slate-100 placeholder-slate-500 outline-none focus:border-sky-400/50 sm:flex-1 sm:text-sm"
-        />
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:gap-2.5">
+      {/* 工具列：篩選下拉選單＋搜尋中標籤（搜尋框在頂欄） */}
+      <section className="mb-6 flex flex-wrap items-center gap-2.5">
+        {q.trim() && (
+          <button
+            type="button"
+            onClick={() => {
+              setQ("");
+              setLimit(PAGE_SIZE);
+            }}
+            className="glass flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm text-sky-300 transition hover:border-sky-400/50"
+          >
+            搜尋「{q.trim()}」 <span aria-hidden>✕</span>
+          </button>
+        )}
+        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:gap-2.5">
           <select
             aria-label="代理商"
             className="select w-full min-w-0 sm:w-auto"
