@@ -13,6 +13,7 @@ import {
   setFeatured,
   insertFeedback,
   listFeedback,
+  getComparablePairs,
   replaceAllMatches,
   type Listing,
 } from "../../lib/db/client";
@@ -132,6 +133,23 @@ describe("db client", () => {
     const after = await getListingById(db, row.id);
     expect(after?.price).toBe(999);
     expect(after?.isFeatured).toBe(true);
+  });
+
+  it("getComparablePairs returns each cross-distributor pair once with both listings", async () => {
+    await upsertListing(db, makeListing({ name: "A 商品", price: 1000 }));
+    await upsertListing(db, makeListing({ distributor: "toyer", name: "B 商品", price: 800 }));
+    const [a, b] = (await getAllListings(db)).sort((x, y) => x.id - y.id);
+    await replaceAllMatches(db, [
+      { listingId: a.id, matchedListingId: b.id, score: 0.8 },
+      { listingId: b.id, matchedListingId: a.id, score: 0.8 },
+    ]);
+
+    const pairs = await getComparablePairs(db);
+    expect(pairs).toHaveLength(1);
+    expect(pairs[0].a.id).toBe(a.id);
+    expect(pairs[0].b.id).toBe(b.id);
+    expect(pairs[0].a.name).toBe("A 商品");
+    expect(pairs[0].b.price).toBe(800);
   });
 
   it("stores and lists feedback newest-first", async () => {

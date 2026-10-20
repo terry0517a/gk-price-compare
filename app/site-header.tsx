@@ -11,17 +11,28 @@ export function LogoMark({ size = 22 }: { size?: number }) {
   );
 }
 
-// 全站共用頂欄：點 LOGO 回首頁（重置所有篩選），右側是分區入口
+// 全站共用頂欄（StockX 式）：LOGO｜置中大搜尋框｜分區入口。
+// 搜尋送出後回到首頁以 ?q= 過濾；點 LOGO 回到未篩選的首頁
 export default function SiteHeader() {
   return (
-    <div className="flex items-center justify-between py-1">
-      <Link href="/" className="flex items-center gap-2.5 transition hover:opacity-80">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 py-1 sm:flex-nowrap">
+      <Link href="/" className="flex shrink-0 items-center gap-2.5 transition hover:opacity-80">
         <LogoMark />
         <span className="font-mono text-sm font-semibold tracking-[0.22em] text-slate-100">
           GK PRICE RADAR
         </span>
       </Link>
-      <nav className="flex items-center gap-4 text-xs">
+
+      <form action="/" method="GET" className="order-3 w-full sm:order-none sm:w-auto sm:flex-1 sm:px-4">
+        <input
+          type="search"
+          name="q"
+          placeholder="搜尋商品、角色、作品、工作室…"
+          className="glass w-full rounded-lg px-4 py-2.5 text-base text-slate-100 placeholder-slate-500 outline-none focus:border-sky-400/50 sm:mx-auto sm:block sm:max-w-xl sm:text-sm"
+        />
+      </form>
+
+      <nav className="ml-auto flex shrink-0 items-center gap-4 text-xs sm:ml-0">
         <Link href="/feedback" className="text-slate-400 transition hover:text-slate-200">
           回報
         </Link>
