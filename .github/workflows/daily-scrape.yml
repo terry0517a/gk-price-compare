@@ -1,0 +1,29 @@
+# 每天自動抓取三家代理商的價格與庫存（全自動網站的第一根支柱）
+# 時間：UTC 02:00 ＝ 台北 10:00；也可在 GitHub Actions 頁面手動觸發
+name: Daily scrape
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Trigger /api/scrape
+        run: |
+          response=$(curl -sS --max-time 600 \
+            -u "${{ secrets.SCRAPE_AUTH_USER }}:${{ secrets.SCRAPE_AUTH_PASSWORD }}" \
+            "https://gk-price-compare.onrender.com/api/scrape?limit=30")
+          echo "$response" | head -c 400
+          echo ""
+          success=$(echo "$response" | python3 -c "import sys, json; print(json.load(sys.stdin)['success'])")
+          failed=$(echo "$response" | python3 -c "import sys, json; print(json.load(sys.stdin)['failed'])")
+          echo "success=$success failed=$failed"
+          # 全部失敗才視為工作失敗（個別商品偶爾抓不到屬正常）
+          if [ "$success" = "0" ]; then
+            echo "::error::Scrape returned zero successes"
+            exit 1
+          fi
