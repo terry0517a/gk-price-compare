@@ -65,6 +65,15 @@ describe("detectRating", () => {
     expect(detectRating("【預購】鯨歌 1/4 此世全部之欲 殺生院 R18")).toBe("adult");
   });
 
+  it("rates tentacle and known-adult-studio items as adult (2026-10-21 leak)", () => {
+    expect(detectRating("【現貨秒發】Re:從零開始的異世界生活 雷姆&拉姆vs觸手 X 觸手工作室")).toBe("adult");
+    expect(detectRating("【現貨秒發】新條茜 X Spider-Studio")).toBe("adult");
+  });
+
+  it("rates pregnancy-variant items as at least suggestive", () => {
+    expect(detectRating("【現貨秒發】我推的孩子 星野愛懷孕 X 某工作室")).toBe("suggestive");
+  });
+
   it("rates borderline keywords as suggestive", () => {
     expect(detectRating("【現貨秒發】海賊王 泳裝系列第三彈 羅賓 X Hot Girls")).toBe("suggestive");
     expect(detectRating("【預購】性感女僕 兔女郎 娜美")).toBe("suggestive");
