@@ -1,5 +1,6 @@
 # 每天自動抓取三家代理商的價格與庫存（全自動網站的第一根支柱）
-# 時間：UTC 02:00 ＝ 台北 10:00；也可在 GitHub Actions 頁面手動觸發
+# 時間：UTC 02:00 ＝ 台北 10:00；也可在 GitHub Actions 頁面手動觸發。
+# Render 免費方案的閘道約 100 秒會切斷長請求，所以一家一家抓、最後再算配對。
 name: Daily scrape
 
 on:
@@ -7,17 +8,20 @@ on:
     - cron: "0 2 * * *"
   workflow_dispatch:
 
+env:
+  BASE: https://gk-price-compare.onrender.com
+
 jobs:
   scrape:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: Wake service (Render free tier sleeps after 15 min idle)
         run: |
           for i in $(seq 1 20); do
             body=$(curl -sS --max-time 60 \
               -u "${{ secrets.SCRAPE_AUTH_USER }}:${{ secrets.SCRAPE_AUTH_PASSWORD }}" \
-              "https://gk-price-compare.onrender.com/api/health" || true)
+              "$BASE/api/health" || true)
             case "$body" in
               "{"*) echo "service awake"; exit 0;;
             esac
@@ -27,22 +31,48 @@ jobs:
           echo "::error::Service did not wake up"
           exit 1
 
-      - name: Trigger /api/scrape
+      - name: Scrape each distributor
         run: |
-          response=$(curl -sS --max-time 900 \
-            -u "${{ secrets.SCRAPE_AUTH_USER }}:${{ secrets.SCRAPE_AUTH_PASSWORD }}" \
-            "https://gk-price-compare.onrender.com/api/scrape?limit=30")
-          echo "$response" | head -c 300
-          echo ""
-          case "$response" in
-            "{"*) ;;
-            *) echo "::error::Non-JSON response (service not ready?)"; exit 1;;
-          esac
-          success=$(echo "$response" | python3 -c "import sys, json; print(json.load(sys.stdin)['success'])")
-          failed=$(echo "$response" | python3 -c "import sys, json; print(json.load(sys.stdin)['failed'])")
-          echo "success=$success failed=$failed"
-          # 全部失敗才視為工作失敗（個別商品偶爾抓不到屬正常）
-          if [ "$success" = "0" ]; then
-            echo "::error::Scrape returned zero successes"
+          total_success=0
+          for d in kytoyscollection toyer toystation; do
+            echo "=== $d ==="
+            ok=""
+            for attempt in 1 2; do
+              response=$(curl -sS --max-time 95 \
+                -u "${{ secrets.SCRAPE_AUTH_USER }}:${{ secrets.SCRAPE_AUTH_PASSWORD }}" \
+                "$BASE/api/scrape?limit=30&distributor=$d" || true)
+              case "$response" in
+                "{"*)
+                  s=$(echo "$response" | python3 -c "import sys, json; print(json.load(sys.stdin)['success'])")
+                  f=$(echo "$response" | python3 -c "import sys, json; print(json.load(sys.stdin)['failed'])")
+                  echo "$d: success=$s failed=$f"
+                  total_success=$((total_success + s))
+                  ok=1
+                  break;;
+                *)
+                  echo "$d attempt $attempt: non-JSON response, retrying in 20s"
+                  sleep 20;;
+              esac
+            done
+            [ -n "$ok" ] || echo "::warning::$d scrape failed on both attempts"
+          done
+          echo "total_success=$total_success"
+          if [ "$total_success" = "0" ]; then
+            echo "::error::All distributor scrapes returned zero successes"
             exit 1
           fi
+
+      - name: Rebuild series tags and match pairs
+        run: |
+          for attempt in 1 2 3; do
+            response=$(curl -sS --max-time 95 \
+              -u "${{ secrets.SCRAPE_AUTH_USER }}:${{ secrets.SCRAPE_AUTH_PASSWORD }}" \
+              "$BASE/api/scrape?mode=enrich" || true)
+            case "$response" in
+              "{"*) echo "$response"; exit 0;;
+            esac
+            echo "enrich attempt $attempt: non-JSON, retrying in 20s"
+            sleep 20
+          done
+          echo "::error::Enrich step failed"
+          exit 1
