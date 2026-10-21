@@ -5,7 +5,7 @@ async function main() {
   const limit = limitArg ? Number(limitArg.split("=")[1]) : undefined;
 
   console.log("Starting scrape...");
-  const summary = await runScrape(limit);
+  const summary = await runScrape({ limit });
   console.log(`Found ${summary.totalFound} product URLs`);
 
   for (const item of summary.items) {

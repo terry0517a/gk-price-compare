@@ -111,14 +111,24 @@ export async function enrichAndMatch(
   return { enriched: changed.length, matchPairs: pairs.length };
 }
 
-export async function runScrape(limit?: number): Promise<ScrapeSummary> {
+export interface ScrapeOptions {
+  limit?: number;
+  // 只抓某一家（Render 免費方案閘道約 100 秒會切斷長請求，排程分家呼叫）
+  distributor?: string;
+  // 跳過結尾的配對計算（分家抓完後再用 mode=enrich 跑一次）
+  skipEnrich?: boolean;
+}
+
+export async function runScrape(options: ScrapeOptions = {}): Promise<ScrapeSummary> {
+  const { limit, distributor: only, skipEnrich } = options;
   const db = await getDb();
   let totalFound = 0;
   let success = 0;
   let failed = 0;
   const items: ScrapeItemResult[] = [];
 
-  for (const distributor of DISTRIBUTORS) {
+  const targets = only ? DISTRIBUTORS.filter((d) => d.id === only) : DISTRIBUTORS;
+  for (const distributor of targets) {
     let productUrls: string[];
     try {
       productUrls = await distributor.listProductUrls();
@@ -183,11 +193,13 @@ export async function runScrape(limit?: number): Promise<ScrapeSummary> {
   }
 
   let enrichment: ScrapeSummary["enrichment"];
-  try {
-    // 配對失敗不影響抓資料：listings 已寫入，matches 沿用上一次的結果
-    enrichment = await enrichAndMatch(db);
-  } catch (err) {
-    enrichment = { error: err instanceof Error ? err.message : String(err) };
+  if (!skipEnrich) {
+    try {
+      // 配對失敗不影響抓資料：listings 已寫入，matches 沿用上一次的結果
+      enrichment = await enrichAndMatch(db);
+    } catch (err) {
+      enrichment = { error: err instanceof Error ? err.message : String(err) };
+    }
   }
 
   return { totalFound, success, failed, items, enrichment };
