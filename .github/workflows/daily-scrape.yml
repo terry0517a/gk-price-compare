@@ -10,15 +10,34 @@ on:
 jobs:
   scrape:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
+      - name: Wake service (Render free tier sleeps after 15 min idle)
+        run: |
+          for i in $(seq 1 20); do
+            body=$(curl -sS --max-time 60 \
+              -u "${{ secrets.SCRAPE_AUTH_USER }}:${{ secrets.SCRAPE_AUTH_PASSWORD }}" \
+              "https://gk-price-compare.onrender.com/api/health" || true)
+            case "$body" in
+              "{"*) echo "service awake"; exit 0;;
+            esac
+            echo "waiting for wake-up ($i)..."
+            sleep 15
+          done
+          echo "::error::Service did not wake up"
+          exit 1
+
       - name: Trigger /api/scrape
         run: |
-          response=$(curl -sS --max-time 600 \
+          response=$(curl -sS --max-time 900 \
             -u "${{ secrets.SCRAPE_AUTH_USER }}:${{ secrets.SCRAPE_AUTH_PASSWORD }}" \
             "https://gk-price-compare.onrender.com/api/scrape?limit=30")
-          echo "$response" | head -c 400
+          echo "$response" | head -c 300
           echo ""
+          case "$response" in
+            "{"*) ;;
+            *) echo "::error::Non-JSON response (service not ready?)"; exit 1;;
+          esac
           success=$(echo "$response" | python3 -c "import sys, json; print(json.load(sys.stdin)['success'])")
           failed=$(echo "$response" | python3 -c "import sys, json; print(json.load(sys.stdin)['failed'])")
           echo "success=$success failed=$failed"
