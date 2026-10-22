@@ -23,7 +23,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="zh-TW"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">
+      {/* 不可用 flex 佈局：橫向滑動列的內容寬會透過 flex item 的 min-content
+          把 main 撐到 max-w 上限（正式編譯版在手機上整頁爆版，2026-10-22 事故） */}
+      <body className="min-h-full">
         <div className="accent-line" aria-hidden />
         {children}
       </body>
