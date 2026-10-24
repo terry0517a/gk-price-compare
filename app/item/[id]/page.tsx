@@ -4,8 +4,10 @@ import {
   getDb,
   getListingById,
   getMatchesForListing,
+  getPriceHistory,
   type StoredListing,
 } from "@/lib/db/client";
+import PriceChart from "./price-chart";
 import { distributorLabel } from "@/lib/distributors";
 import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
 import { RATING_RANK } from "@/lib/matching";
@@ -35,6 +37,14 @@ export default async function ItemPage({ params }: PageProps) {
   if (listing.reviewStatus === "pending") notFound();
 
   // 「可能同款」只帶出分級不高於本商品的項目，避免從一般頁繞進性感系/18+ 內容
+  const history = await getPriceHistory(db, numericId);
+  const first = history[0];
+  const latest = history[history.length - 1];
+  const changePct =
+    first && latest && first.price > 0
+      ? ((latest.price - first.price) / first.price) * 100
+      : 0;
+
   const matches = (await getMatchesForListing(db, numericId)).filter(
     (m) =>
       m.reviewStatus === "approved" &&
@@ -131,6 +141,47 @@ export default async function ItemPage({ params }: PageProps) {
           </ul>
         </section>
       )}
+
+      <section className="glass mt-6 overflow-hidden rounded-xl">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 px-5 pt-4">
+          <h2 className="text-sm font-medium text-slate-200">價格走勢</h2>
+          {history.length >= 2 ? (
+            <p className="text-xs">
+              {changePct <= -0.5 ? (
+                <span className="text-emerald-400">▼ 比首次記錄降 {Math.abs(changePct).toFixed(1)}%</span>
+              ) : changePct >= 0.5 ? (
+                <span className="text-red-400">▲ 比首次記錄漲 {changePct.toFixed(1)}%</span>
+              ) : (
+                <span className="text-slate-500">－ 與首次記錄持平</span>
+              )}
+            </p>
+          ) : (
+            <p className="text-xs text-slate-500">每日自動記錄中，價格變動會畫在這裡</p>
+          )}
+        </div>
+        <div className="scan-divider mx-5 mt-3" />
+        {history.length > 0 ? (
+          <div className="px-3 py-3 sm:px-5">
+            <PriceChart points={history.map((p) => ({ price: p.price, recordedAt: p.recordedAt }))} />
+            <details className="mt-1 px-2">
+              <summary className="cursor-pointer select-none text-[11px] text-slate-500 hover:text-slate-400">
+                歷史紀錄（文字版）
+              </summary>
+              <ul className="mt-2 space-y-1 text-[11px] text-slate-400">
+                {history.map((p) => (
+                  <li key={p.recordedAt}>
+                    {new Date(p.recordedAt).toLocaleDateString("zh-TW")}　NT$ {p.price.toLocaleString()}（{p.stockStatus === "in_stock" ? "現貨" : p.stockStatus === "preorder" ? "預購" : "售完"}）
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </div>
+        ) : (
+          <p className="px-5 py-4 text-sm text-slate-500">
+            尚無紀錄——價格追蹤自 2026/10/24 啟用，明天起每日自動記錄。
+          </p>
+        )}
+      </section>
 
       {listing.description && (
         <details className="glass mt-6 overflow-hidden rounded-xl">
