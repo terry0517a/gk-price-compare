@@ -9,6 +9,7 @@ import {
   getAllListings,
   updateListingEnrichment,
   replaceAllMatches,
+  recordPriceSnapshots,
 } from "./db/client";
 import { detectSeries, detectRating, computeMatches } from "./matching";
 
@@ -89,7 +90,9 @@ export interface ScrapeSummary {
 // 新抓的商品在 upsert 時就帶好標記，這裡主要處理字典更新後的舊資料。
 export async function enrichAndMatch(
   db: Client,
-): Promise<{ enriched: number; matchPairs: number }> {
+): Promise<{ enriched: number; matchPairs: number; priceSnapshots: number }> {
+  const db_ = db;
+  const priceSnapshots = await recordPriceSnapshots(db_);
   const listings = await getAllListings(db);
 
   const changed = listings
@@ -108,7 +111,7 @@ export async function enrichAndMatch(
   );
   await replaceAllMatches(db, pairs);
 
-  return { enriched: changed.length, matchPairs: pairs.length };
+  return { enriched: changed.length, matchPairs: pairs.length, priceSnapshots };
 }
 
 export interface ScrapeOptions {
@@ -152,6 +155,7 @@ export async function runScrape(options: ScrapeOptions = {}): Promise<ScrapeSumm
       try {
         const html = await fetchHtml(url);
         const product = distributor.parseProductPage(html);
+        const contentRating = detectRating(product.name);
         await upsertListing(db, {
           distributor: distributor.id,
           name: product.name,
@@ -164,11 +168,14 @@ export async function runScrape(options: ScrapeOptions = {}): Promise<ScrapeSumm
           // upsert 時就帶好標記，避免重抓把舊標記清掉後 enrichAndMatch 失敗時
           // 成人商品短暫（或長期）出現在首頁
           series: detectSeries(product.name),
-          contentRating: detectRating(product.name),
+          contentRating,
           ratingSource: "auto",
           description: product.description,
           isFeatured: false,
           variants: product.variants,
+          // 隔離待審：關鍵字判「一般」的新商品先隱藏，人工看圖放行才上首頁；
+          // 性感系/18+ 反正只進各自專區，直接放行（重抓不會把 approved 退回）
+          reviewStatus: contentRating === "general" ? "pending" : "approved",
         });
         success++;
         items.push({

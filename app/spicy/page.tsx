@@ -14,7 +14,7 @@ export const metadata = {
 export default async function SpicyPage() {
   const db = await getDb();
   const spicyListings = (await getAllListings(db)).filter(
-    (l) => l.contentRating === "suggestive",
+    (l) => l.contentRating === "suggestive" && l.reviewStatus === "approved",
   );
 
   return (

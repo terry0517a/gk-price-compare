@@ -26,6 +26,7 @@ function listing(distributor: string, name: string): Listing {
     description: null,
     isFeatured: false,
     variants: null,
+    reviewStatus: "approved" as const,
   };
 }
 

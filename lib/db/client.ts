@@ -25,6 +25,8 @@ export interface Listing {
   isFeatured: boolean;
   // 多版本（JSON 存於 variants_json；單一版本為 null）
   variants: ProductVariant[] | null;
+  // 隔離待審：pending＝尚未人工看圖，不得出現在任何公開列表（2026-10-24 Terry 決定）
+  reviewStatus: "pending" | "approved";
 }
 
 export interface StoredListing extends Listing {
@@ -65,6 +67,12 @@ async function migrate(client: Client): Promise<void> {
   if (!columns.has("variants_json")) {
     await client.execute("ALTER TABLE listings ADD COLUMN variants_json TEXT");
   }
+  if (!columns.has("review_status")) {
+    // 既有商品都已人工看圖過 → approved
+    await client.execute(
+      "ALTER TABLE listings ADD COLUMN review_status TEXT NOT NULL DEFAULT 'approved'",
+    );
+  }
 }
 
 export async function createDb(url: string, authToken?: string): Promise<Client> {
@@ -103,7 +111,7 @@ const LISTING_COLUMNS = `id, distributor, name, price, currency,
   stock_status AS stockStatus, source_url AS sourceUrl, image_url AS imageUrl,
   scraped_at AS scrapedAt, series, content_rating AS contentRating,
   rating_source AS ratingSource, description, is_featured AS isFeatured,
-  variants_json AS variantsJson`;
+  variants_json AS variantsJson, review_status AS reviewStatus`;
 
 function parseVariants(raw: unknown): ProductVariant[] | null {
   if (typeof raw !== "string" || !raw) return null;
@@ -135,13 +143,14 @@ function rowToListing(row: Record<string, unknown>): StoredListing {
         : String(row.description),
     isFeatured: Number(row.isFeatured) === 1,
     variants: parseVariants(row.variantsJson),
+    reviewStatus: row.reviewStatus === "pending" ? "pending" : "approved",
   };
 }
 
 export async function upsertListing(database: Client, listing: Listing): Promise<void> {
   await database.execute({
-    sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at, series, content_rating, rating_source, description, is_featured, variants_json)
-          VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt, :series, :contentRating, :ratingSource, :description, :isFeatured, :variantsJson)
+    sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at, series, content_rating, rating_source, description, is_featured, variants_json, review_status)
+          VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt, :series, :contentRating, :ratingSource, :description, :isFeatured, :variantsJson, :reviewStatus)
           ON CONFLICT(distributor, source_url) DO UPDATE SET
             name = excluded.name,
             price = excluded.price,
@@ -173,6 +182,7 @@ export async function upsertListing(database: Client, listing: Listing): Promise
       description: listing.description,
       isFeatured: listing.isFeatured ? 1 : 0,
       variantsJson: listing.variants ? JSON.stringify(listing.variants) : null,
+      reviewStatus: listing.reviewStatus,
     },
   });
 }
@@ -205,7 +215,8 @@ export async function getMatchesForListing(
             stock_status AS stockStatus, source_url AS sourceUrl, image_url AS imageUrl,
             scraped_at AS scrapedAt, series, content_rating AS contentRating,
             rating_source AS ratingSource, description,
-            is_featured AS isFeatured, variants_json AS variantsJson, m.score AS score
+            is_featured AS isFeatured, variants_json AS variantsJson,
+            review_status AS reviewStatus, m.score AS score
           FROM listing_matches m
           JOIN listings ON listings.id = m.matched_listing_id
           WHERE m.listing_id = :id
@@ -240,9 +251,22 @@ export async function setManualRating(
   id: number,
   contentRating: ContentRating,
 ): Promise<void> {
+  // 人工分級＝有人看過圖 → 一併放行
   await database.execute({
-    sql: "UPDATE listings SET content_rating = :contentRating, rating_source = 'manual' WHERE id = :id",
+    sql: `UPDATE listings SET content_rating = :contentRating, rating_source = 'manual',
+          review_status = 'approved' WHERE id = :id`,
     args: { id, contentRating },
+  });
+}
+
+export async function setReviewStatus(
+  database: Client,
+  id: number,
+  reviewStatus: "pending" | "approved",
+): Promise<void> {
+  await database.execute({
+    sql: "UPDATE listings SET review_status = :reviewStatus WHERE id = :id",
+    args: { id, reviewStatus },
   });
 }
 
@@ -330,4 +354,45 @@ export async function getComparablePairs(database: Client): Promise<ComparablePa
     if (a && b) pairs.push({ a, b, score: Number(row.score) });
   }
   return pairs;
+}
+
+// 價格快照：首次見到或價格/庫存變動時記一筆（走勢圖資料來源）
+export interface PriceSnapshot {
+  price: number;
+  stockStatus: StockStatus;
+  recordedAt: string;
+}
+
+export async function recordPriceSnapshots(database: Client): Promise<number> {
+  const result = await database.execute({
+    sql: `INSERT INTO price_history (listing_id, price, stock_status, recorded_at)
+          SELECT l.id, l.price, l.stock_status, :now
+          FROM listings l
+          LEFT JOIN (
+            SELECT h1.listing_id, h1.price, h1.stock_status
+            FROM price_history h1
+            WHERE h1.id = (SELECT MAX(h2.id) FROM price_history h2 WHERE h2.listing_id = h1.listing_id)
+          ) last ON last.listing_id = l.id
+          WHERE last.listing_id IS NULL
+             OR last.price != l.price
+             OR last.stock_status != l.stock_status`,
+    args: { now: new Date().toISOString() },
+  });
+  return Number(result.rowsAffected ?? 0);
+}
+
+export async function getPriceHistory(
+  database: Client,
+  listingId: number,
+): Promise<PriceSnapshot[]> {
+  const result = await database.execute({
+    sql: `SELECT price, stock_status AS stockStatus, recorded_at AS recordedAt
+          FROM price_history WHERE listing_id = :listingId ORDER BY id`,
+    args: { listingId },
+  });
+  return result.rows.map((row) => ({
+    price: Number(row.price),
+    stockStatus: row.stockStatus as StockStatus,
+    recordedAt: String(row.recordedAt),
+  }));
 }

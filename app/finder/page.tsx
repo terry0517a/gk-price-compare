@@ -11,7 +11,7 @@ export const metadata = { title: "用圖片找公仔｜GK Price Radar" };
 // 引導式尋找：不知道商品名稱 → 先選作品 → 回首頁看該作品全部商品圖
 export default async function FinderPage() {
   const db = await getDb();
-  const visible = (await getAllListings(db)).filter((l) => l.contentRating === "general");
+  const visible = (await getAllListings(db)).filter((l) => l.contentRating === "general" && l.reviewStatus === "approved");
 
   // 每個作品挑一張代表圖（優先精選商品的圖）
   const bySeries = new Map<string, { count: number; image: string | null }>();

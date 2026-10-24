@@ -14,6 +14,9 @@ import {
   insertFeedback,
   listFeedback,
   getComparablePairs,
+  recordPriceSnapshots,
+  getPriceHistory,
+  setReviewStatus,
   replaceAllMatches,
   type Listing,
 } from "../../lib/db/client";
@@ -34,6 +37,7 @@ function makeListing(overrides: Partial<Listing> = {}): Listing {
     description: null,
     isFeatured: false,
     variants: null,
+    reviewStatus: "approved" as const,
     ...overrides,
   };
 }
@@ -133,6 +137,43 @@ describe("db client", () => {
     const after = await getListingById(db, row.id);
     expect(after?.price).toBe(999);
     expect(after?.isFeatured).toBe(true);
+  });
+
+  it("records price snapshots only on first sight or when price/stock changes", async () => {
+    await upsertListing(db, makeListing({ sourceUrl: "https://example.com/h", price: 1000 }));
+    const [row] = await getAllListings(db);
+
+    await recordPriceSnapshots(db);
+    await recordPriceSnapshots(db); // 無變動：不該多寫
+    expect(await getPriceHistory(db, row.id)).toHaveLength(1);
+
+    await upsertListing(db, makeListing({ sourceUrl: "https://example.com/h", price: 1200 }));
+    await recordPriceSnapshots(db);
+    const history = await getPriceHistory(db, row.id);
+    expect(history).toHaveLength(2);
+    expect(history.map((h) => h.price)).toEqual([1000, 1200]);
+  });
+
+  it("new general listings start pending; suggestive/adult auto-approve; re-upsert preserves approval", async () => {
+    // 新商品（關鍵字判一般）→ 待審
+    await upsertListing(db, makeListing({ sourceUrl: "https://example.com/q1", reviewStatus: "pending" }));
+    // 新商品（性感系，反正不進首頁）→ 自動放行
+    await upsertListing(db, makeListing({ sourceUrl: "https://example.com/q2", contentRating: "suggestive", reviewStatus: "approved" }));
+    const rows = (await getAllListings(db)).sort((a, b) => a.id - b.id);
+    expect(rows[0].reviewStatus).toBe("pending");
+    expect(rows[1].reviewStatus).toBe("approved");
+
+    // 放行後，之後的重抓不得退回待審
+    await setReviewStatus(db, rows[0].id, "approved");
+    await upsertListing(db, makeListing({ sourceUrl: "https://example.com/q1", price: 999, reviewStatus: "pending" }));
+    expect((await getAllListings(db)).find((l) => l.id === rows[0].id)?.reviewStatus).toBe("approved");
+  });
+
+  it("setManualRating also approves (a human looked at it)", async () => {
+    await upsertListing(db, makeListing({ sourceUrl: "https://example.com/q3", reviewStatus: "pending" }));
+    const [row] = (await getAllListings(db)).filter((l) => l.sourceUrl.endsWith("/q3"));
+    await setManualRating(db, row.id, "suggestive");
+    expect((await getListingById(db, row.id))?.reviewStatus).toBe("approved");
   });
 
   it("getComparablePairs returns each cross-distributor pair once with both listings", async () => {
