@@ -64,8 +64,8 @@ export function seriesRank(series: string | null): number {
 const ADULT_KEYWORDS = [
   "色色", "r18", "r-18", "18+", "成人", "矽膠", "可脫", "脫衣",
   "裸", "夜襲", "性感私房", "觸手",
-  // 專出成人商品的工作室（2026-10-21 自動抓取漏網事件後加入）
-  "spider-studio",
+  // 專出成人商品的工作室（2026-10-21/24 自動抓取漏網事件後加入）
+  "spider-studio", "beast-studio",
 ];
 
 // 擦邊（性感系）：不到 18+，但不適合直接出現在首頁

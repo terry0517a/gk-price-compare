@@ -68,6 +68,7 @@ describe("detectRating", () => {
   it("rates tentacle and known-adult-studio items as adult (2026-10-21 leak)", () => {
     expect(detectRating("【現貨秒發】Re:從零開始的異世界生活 雷姆&拉姆vs觸手 X 觸手工作室")).toBe("adult");
     expect(detectRating("【現貨秒發】新條茜 X Spider-Studio")).toBe("adult");
+    expect(detectRating("【現貨秒發】寶可夢 雙版本 露莎米奈與毒刺水母 X Beast-Studio")).toBe("adult");
   });
 
   it("rates pregnancy-variant items as at least suggestive", () => {
