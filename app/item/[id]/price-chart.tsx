@@ -43,7 +43,8 @@ export default function PriceChart({ points }: { points: Point[] }) {
       dots.push({ x, y, i });
       d += i === 0 ? `M ${x} ${y}` : ` H ${x} V ${y}`;
     });
-    d += ` H ${xOf(x1)}`;
+    // 延伸到軸的最右端（此價格至今仍有效）
+    d += ` H ${xOf(x0 + spanX)}`;
 
     return { d, dots, xOf, yOf, x0, x1, pMin, pMax };
   }, [points]);
