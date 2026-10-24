@@ -69,7 +69,7 @@ export default async function HomePage({ searchParams }: PageProps) {
   const all = await getAllListings(db);
   // 首頁只顯示一般分級；性感系與 18+ 各自有專區
   const visible = all
-    .filter((l) => l.contentRating === "general")
+    .filter((l) => l.contentRating === "general" && l.reviewStatus === "approved")
     .sort(
       (a, b) =>
         Number(b.isFeatured) - Number(a.isFeatured) ||
@@ -94,6 +94,8 @@ export default async function HomePage({ searchParams }: PageProps) {
     (p) =>
       p.a.contentRating === "general" &&
       p.b.contentRating === "general" &&
+      p.a.reviewStatus === "approved" &&
+      p.b.reviewStatus === "approved" &&
       // 價差超過 3 倍多半是「訂金 vs 全額」（toyer 是訂金制）或版本不對等，比了會誤導
       Math.max(p.a.price, p.b.price) <= Math.min(p.a.price, p.b.price) * 3,
   );

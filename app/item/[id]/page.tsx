@@ -31,10 +31,14 @@ export default async function ItemPage({ params }: PageProps) {
   const db = await getDb();
   const listing = await getListingById(db, numericId);
   if (!listing) notFound();
+  // 待審商品連直接網址都不開放（可能是漏判的裸露商品）
+  if (listing.reviewStatus === "pending") notFound();
 
   // 「可能同款」只帶出分級不高於本商品的項目，避免從一般頁繞進性感系/18+ 內容
   const matches = (await getMatchesForListing(db, numericId)).filter(
-    (m) => RATING_RANK[m.contentRating] <= RATING_RANK[listing.contentRating],
+    (m) =>
+      m.reviewStatus === "approved" &&
+      RATING_RANK[m.contentRating] <= RATING_RANK[listing.contentRating],
   );
   const lowestPrice = Math.min(listing.price, ...matches.map((m) => m.price));
 

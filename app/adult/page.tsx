@@ -15,7 +15,7 @@ export const metadata = {
 export default async function AdultPage() {
   const db = await getDb();
   const adultListings = (await getAllListings(db)).filter(
-    (l) => l.contentRating === "adult",
+    (l) => l.contentRating === "adult" && l.reviewStatus === "approved",
   );
 
   return (

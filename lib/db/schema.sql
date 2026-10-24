@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS listings (
   description TEXT,
   is_featured INTEGER NOT NULL DEFAULT 0,
   variants_json TEXT,
+  review_status TEXT NOT NULL DEFAULT 'approved',
   UNIQUE(distributor, source_url)
 );
 
@@ -33,3 +34,14 @@ CREATE TABLE IF NOT EXISTS feedback (
   contact TEXT,
   created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS price_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  listing_id INTEGER NOT NULL,
+  price REAL NOT NULL,
+  stock_status TEXT NOT NULL,
+  recorded_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_price_history_listing
+  ON price_history (listing_id);
