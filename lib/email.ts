@@ -9,8 +9,14 @@ import type { FeedbackCategory } from "./db/client";
 // 兩個鐵則：
 //   1. 寄信永遠不可擋住 API 回應（使用者必須立刻看到「已送出」）
 //   2. 未設定任何管道時靜默略過——回報已存資料庫，後台看得到
-const NOTIFY_TO = "gkcollectorwork@gmail.com";
+// 收件地址：預設站長信箱，可用 NOTIFY_EMAIL 覆蓋。
+// 注意：Resend 免費方案用公用寄件人（onboarding@resend.dev）時，
+// 只能寄達「註冊 Resend 帳號的那個信箱」——收不到信時先確認這點。
 const SEND_TIMEOUT_MS = 8000;
+
+export function notifyTo(): string {
+  return process.env.NOTIFY_EMAIL?.trim() || "gkcollectorwork@gmail.com";
+}
 
 export function isEmailConfigured(): boolean {
   const hasResend = Boolean(process.env.RESEND_API_KEY?.trim());
@@ -65,7 +71,7 @@ async function sendViaResend(
     },
     body: JSON.stringify({
       from: process.env.RESEND_FROM?.trim() || "GK Price Radar <onboarding@resend.dev>",
-      to: [NOTIFY_TO],
+      to: [notifyTo()],
       subject,
       text,
     }),
@@ -93,7 +99,7 @@ async function sendViaGmail(
   });
   await transporter.sendMail({
     from: `"GK Price Radar" <${user}>`,
-    to: NOTIFY_TO,
+    to: notifyTo(),
     subject,
     text,
   });

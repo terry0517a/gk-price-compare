@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { buildFeedbackEmail, isEmailConfigured } from "@/lib/email";
+import { buildFeedbackEmail, isEmailConfigured, notifyTo } from "@/lib/email";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
   }
 
   // 可用 ?to= 指定收件者（驗證「只能寄給自己」的限制時很有用）
-  const to = request.nextUrl.searchParams.get("to") || "gkcollectorwork@gmail.com";
+  const to = request.nextUrl.searchParams.get("to") || notifyTo();
   const { subject, text } = buildFeedbackEmail(
     "issue",
     "【診斷】這是一封寄信功能測試信。",
