@@ -1,0 +1,36 @@
+# 全目錄回填：每晚自動抓一批（一家吃完換下一家），直到全部代理商入庫完畢。
+# GitHub Actions 直接執行（繞過 Render 100 秒限制），直接寫入 Turso。
+name: Catalog backfill
+
+on:
+  schedule:
+    - cron: "30 17 * * *"   # UTC 17:30 ＝ 台北 01:30（深夜離峰，對店家更禮貌）
+  workflow_dispatch:
+    inputs:
+      distributor:
+        description: "只跑某一家（留空＝自動選下一家）"
+        required: false
+        default: ""
+      batch:
+        description: "本批數量"
+        required: false
+        default: "400"
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Run backfill batch
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+        run: |
+          ARGS=""
+          if [ -n "${{ inputs.distributor }}" ]; then ARGS="--distributor=${{ inputs.distributor }}"; fi
+          npx tsx scripts/backfill-catalog.ts $ARGS --batch=${{ inputs.batch || '400' }}

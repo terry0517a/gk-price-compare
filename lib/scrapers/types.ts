@@ -53,8 +53,8 @@ export function htmlToText(html: string): string {
   return text;
 }
 
-// 描述太長時截斷（資料庫與頁面都不需要整篇條款）
-const MAX_DESCRIPTION_LENGTH = 2000;
+// 描述只存「節錄」：完整介紹文字屬店家著作，整段重製有著作權疑慮（2026-10-26 保護措施）
+const MAX_DESCRIPTION_LENGTH = 600;
 
 export function normalizeDescription(raw: string | null | undefined): string | null {
   if (!raw) return null;
