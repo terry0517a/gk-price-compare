@@ -1,7 +1,8 @@
 import { getDb, getAllListings, listBackfillProgress } from "@/lib/db/client";
 import { distributorLabel, DISTRIBUTOR_INFO } from "@/lib/distributors";
-import SiteHeader from "../site-header";
-import SiteFooter from "../site-footer";
+import Link from "next/link";
+import SiteHeader from "../../site-header";
+import SiteFooter from "../../site-footer";
 import AutoRefresh from "./auto-refresh";
 
 export const dynamic = "force-dynamic";
@@ -42,7 +43,9 @@ export default async function ProgressPage() {
       <SiteHeader />
 
       <header className="pb-6 pt-10">
-        <p className="overline-label">Progress</p>
+        <p className="overline-label">
+          <Link href="/admin" className="hover:text-sky-300">Admin</Link> / Progress
+        </p>
         <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-50">
           全目錄回填進度
         </h1>
