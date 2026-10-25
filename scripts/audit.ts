@@ -36,7 +36,7 @@ async function main() {
 
   section("資料完整性");
   flag("價格異常（<=0）", all.filter((l) => !(l.price > 0)));
-  flag("缺圖片", all.filter((l) => !l.imageUrl));
+  flag("缺圖片且已上架（無法確認內容）", all.filter((l) => !l.imageUrl && l.reviewStatus === "approved"));
   flag("缺描述", all.filter((l) => !l.description));
   flag("名稱過短（可能解析錯誤）", all.filter((l) => l.name.trim().length < 6));
   flag(
@@ -55,10 +55,22 @@ async function main() {
 
   section("分級正確性");
   // 關鍵字判為成人/擦邊，但從未經人工確認（可能誤判把正常商品關進專區）
-  const autoZoned = all.filter(
-    (l) => l.contentRating !== "general" && l.ratingSource === "auto",
+  // 自動判 18+ 直接上架是刻意設計（最嚴格分級無低估風險）；
+  // 自動判「性感系」卻已上架才是漏洞——可能實際全裸卻只擋在較寬鬆的閘門後
+  flag(
+    "自動判性感系卻已上架（未經人工看圖）",
+    all.filter(
+      (l) =>
+        l.contentRating === "suggestive" &&
+        l.ratingSource === "auto" &&
+        l.reviewStatus === "approved",
+    ),
+    10,
   );
-  flag("自動判為專區、未經人工看圖（可能誤關）", autoZoned, 10);
+  const autoAdult = all.filter(
+    (l) => l.contentRating === "adult" && l.ratingSource === "auto" && l.reviewStatus === "approved",
+  );
+  console.log(`（設計如此）自動判 18+ 直接進專區: ${autoAdult.length} 件`);
 
   // 人工判過、但現在關鍵字判法不同（代表關鍵字規則與人工判斷不一致，僅供參考）
   const disagree = all.filter(

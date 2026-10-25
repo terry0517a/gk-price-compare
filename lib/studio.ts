@@ -40,7 +40,8 @@ export function extractStudio(name: string): string | null {
     .replace(/^[\s]*(?:[(（][^)）]{0,10}[)）][\s]*)+/, "")
     .trim();
 
-  const xForm = body.match(/\s[Xx×✕]\s*([^\s[\]]{2,20})(?:\s|$)/);
+  // X 前可能緊接書名號或括號（『素塵』X ACY-Studio），但不可是字母（MAX系列）
+  const xForm = body.match(/(?:^|[\s』》」）)\]])[Xx×✕]\s+([^\s[\]]{2,20})(?:\s|$)/);
   if (xForm) return clean(xForm[1]);
 
   // 開頭字詞：作品名不算工作室（「海賊王 四檔魯夫」的海賊王不是工作室）

@@ -36,6 +36,17 @@ describe("extractStudio", () => {
     expect(extractStudio("【現貨】Hot Toys MMS624 蜘蛛人：無家日 豪華版")).toBe("Hot Toys");
   });
 
+  it("reads the X form when it follows a closing quote mark", () => {
+    expect(extractStudio("【預購】原創IP《胭脂韻》系列第二彈『滄溟』&『素塵』X ACY-Studio")).toBe(
+      "ACY-Studio",
+    );
+    expect(extractStudio("【預購】原神 第二彈《修女雷電 .永夜悼歌》X 肉龍-Studio")).toBe("肉龍-Studio");
+  });
+
+  it("does not treat an X inside a word as the studio marker", () => {
+    expect(extractStudio("【預購】LX 夏洛特-卡塔庫栗 MAX系列 海賊王")).toBe("LX");
+  });
+
   it("skips bracketed shipping notes before the studio name", () => {
     expect(
       extractStudio("【海外現貨】(含運) FIGURAMA石油場 獵人 尼特羅vs梅路艾姆 正版授權"),
