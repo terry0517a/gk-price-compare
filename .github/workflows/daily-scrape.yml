@@ -34,7 +34,7 @@ jobs:
       - name: Scrape each distributor
         run: |
           total_success=0
-          for d in kytoyscollection toyer toystation; do
+          for d in kytoyscollection toyer toystation uninhabitedisland; do
             echo "=== $d ==="
             ok=""
             for attempt in 1 2; do
