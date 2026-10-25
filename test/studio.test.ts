@@ -16,6 +16,38 @@ describe("extractStudio", () => {
     expect(extractStudio("海賊王 索隆 [Peak studio]")).toBe("Peak studio");
   });
 
+  it("reads the X form even when marketing words trail it (real 玩驛 titles)", () => {
+    expect(extractStudio("【現貨秒發】 火影忍者 綱手 X 起點工作室 正版授權")).toBe("起點工作室");
+    expect(extractStudio("【現貨秒發】進擊的巨人 艾連vs萊納 X FIGURAMA石油場 正版授權")).toBe(
+      "FIGURAMA石油場",
+    );
+  });
+
+  it("reads a leading studio, the 玩具給庫 convention", () => {
+    expect(extractStudio("【預購】 Showhand 魯夫 全員草帽海賊團")).toBe("Showhand");
+    expect(extractStudio("【預購】智爺 可達鴨 コダック 寶可夢作品 第2彈")).toBe("智爺");
+    expect(extractStudio("【預購】TOP匠 雷利電話蟲 強者系列")).toBe("TOP匠");
+  });
+
+  it("keeps multi-word western studio names together", () => {
+    expect(extractStudio("Queen Studios INART 1/6系列 可動模型 《哈利波特與魔法石》")).toBe(
+      "Queen Studios",
+    );
+    expect(extractStudio("【現貨】Hot Toys MMS624 蜘蛛人：無家日 豪華版")).toBe("Hot Toys");
+  });
+
+  it("skips bracketed shipping notes before the studio name", () => {
+    expect(
+      extractStudio("【海外現貨】(含運) FIGURAMA石油場 獵人 尼特羅vs梅路艾姆 正版授權"),
+    ).toBe("FIGURAMA石油場");
+    expect(extractStudio("【預購】（現貨）喵喵島 龍貓")).toBe("喵喵島");
+  });
+
+  it("does not mistake a series name for a studio", () => {
+    expect(extractStudio("【預購】海賊王 四檔魯夫")).toBeNull();
+    expect(extractStudio("【現貨秒發】火影忍者 宇智波鼬 雕像")).toBeNull();
+  });
+
   it("returns null when no studio is present", () => {
     expect(extractStudio("【補款專用】海外發貨")).toBeNull();
   });

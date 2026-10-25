@@ -101,6 +101,40 @@ describe("similarity", () => {
   });
 });
 
+describe("computeMatches — 真實誤配案例（2026-10-26 Terry 回報）", () => {
+  // 同一批語料下才有「哪些詞很常見」的概念，所以案例連同雜訊一起餵進去
+  const corpus = [
+    { id: 1, distributor: "kytoyscollection", name: "【海外現貨】Prime 1 Studio JASON ＃1000概念設計 41寸 DC 漫畫 蝙蝠俠" },
+    { id: 2, distributor: "toystation", name: "【預購】DC 蝙蝠俠（漫畫版）蝙蝠俠vs泥臉 X Prime 1 Statue" },
+    { id: 3, distributor: "toystation", name: "【預購】DC 蝙蝠俠 黑暗騎士 X Prime 1 Statue" },
+    { id: 4, distributor: "kytoyscollection", name: "【海外現貨】DC 漫畫 蝙蝠俠 死亡金屬 X Prime 1 Studio" },
+    { id: 5, distributor: "kytoyscollection", name: "【海外現貨】喵喵島 MMLAND 龍貓卡西法" },
+    { id: 6, distributor: "toystation", name: "【現貨秒發】宮崎駿 龍貓卡西法夢幻聯動 X MMLAND喵喵島" },
+    { id: 7, distributor: "kytoyscollection", name: "【海外現貨】動感光波工作室 暴怒小新（眼睛可發光） 蠟筆小新" },
+    { id: 8, distributor: "toystation", name: "【預購】蠟筆小新 第17彈 江口洋介小新 X 動感光波工作室" },
+    { id: 9, distributor: "toystation", name: "【補款】葬送的芙莉蓮 系列蒐藏掛畫《持杖芙莉蓮》裝飾畫 [星空 Studio]" },
+    { id: 10, distributor: "uninhabitedisland", name: "【預購】葬送的芙莉蓮《情書芙莉蓮》動漫藝術裝飾畫 X 星空工作室" },
+  ];
+  const pairOf = (a: number, b: number) =>
+    computeMatches(corpus).some(
+      (p) => p.listingId === a && p.matchedListingId === b,
+    );
+
+  it("keeps genuinely identical products", () => {
+    expect(pairOf(5, 6)).toBe(true); // 龍貓卡西法：同工作室、同商品
+  });
+
+  it("rejects different products that only share a franchise name", () => {
+    expect(pairOf(1, 2)).toBe(false); // 蝙蝠俠 ≠ 蝙蝠俠vs泥臉
+    expect(pairOf(2, 4)).toBe(false);
+  });
+
+  it("rejects different products from the same studio", () => {
+    expect(pairOf(7, 8)).toBe(false); // 暴怒小新 ≠ 江口洋介小新
+    expect(pairOf(9, 10)).toBe(false); // 持杖芙莉蓮 ≠ 情書芙莉蓮
+  });
+});
+
 describe("computeMatches", () => {
   const listings = [
     { id: 1, distributor: "kytoyscollection", name: "【海外現貨】抽象 002 卡卡西阿尼 火影忍者 間諜家家酒" },

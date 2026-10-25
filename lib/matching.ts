@@ -1,6 +1,8 @@
 // 名稱辨識核心：商品名稱清洗、斷詞、作品辨識、成人判定、跨代理商相似度配對。
 // 配對是「猜測」：UI 一律以「可能同款」呈現。
 
+import { extractStudio, studioKey } from "./studio";
+
 export interface MatchInput {
   id: number;
   distributor: string;
@@ -145,35 +147,50 @@ export function similarity(a: string[], b: string[]): number {
   return dice(shared, a.length, b.length);
 }
 
-// 門檻以真實商品名驗證：同款黏寫案例 dice≈0.78；同工作室不同商品 dice≈0.39（被分數擋）；
-// 同作品不同角色、只共享作品名的組合（被「有效共享詞」擋）
-const MIN_SHARED_TOKENS = 2; // 有效（非比例、非作品名）共享單元下限
+// 同款判定的三道關卡（2026-10-26 重寫：原本線上 13 組有 11 組誤配）：
+//   1. 同一家工作室——不同店賣的是同一家工作室的同一件貨
+//   2. 共享「罕見詞」——作品名、角色名、「裝飾畫」這類到處都有的詞不算證據
+//   3. 整體相似度夠高
 const MIN_SCORE = 0.45;
+// 一個詞出現在超過這個比例的商品裡，就太常見、不能當同款證據
+const COMMON_TOKEN_RATIO = 0.02;
+const MIN_DISTINCTIVE_SAME_STUDIO = 2; // 已確認同工作室時需要的罕見共享詞
+const MIN_DISTINCTIVE_NO_STUDIO = 4; // 工作室資訊缺失時要求更多證據
+// 同款的商品名幾乎完全重疊；同工作室的「不同商品」只會部分重疊
+const MIN_COVERAGE = 0.6;
+
+// 同一家工作室常被寫成「喵喵島」與「MMLAND喵喵島」，互相包含即視為同一家
+function studiosMatch(a: string, b: string): boolean {
+  return a === b || a.includes(b) || b.includes(a);
+}
 
 // 比例詞（1/6、1/4…）太常見，不能當成「兩個商品是同款」的證據
 function isScaleToken(token: string): boolean {
   return /^\d+\/\d+$/.test(token);
 }
 
-// 作品名／代表角色的單元同理：只計入相似分數，不計入同款證據門檻，
-// 否則「葬送的芙莉蓮」這種長作品名一共享就會把不同商品湊成同款
-const SERIES_UNITS: Set<string> = (() => {
-  const set = new Set<string>();
-  for (const [, aliases] of SERIES_ALIASES) {
-    for (const alias of aliases) {
-      for (const unit of extractTokens(alias)) {
-        set.add(unit);
-      }
-    }
-  }
-  return set;
-})();
-
 export function computeMatches(listings: MatchInput[]): MatchPair[] {
   const tokenized = listings.map((l) => {
     const tokens = extractTokens(l.name);
-    return { ...l, tokens, tokenSet: new Set(tokens) };
+    const studio = extractStudio(l.name);
+    return {
+      ...l,
+      tokens,
+      tokenSet: new Set(tokens),
+      studio: studio ? studioKey(studio) : null,
+      // 工作室本身的字詞不算「商品證據」——同工作室是另一道獨立關卡
+      studioTokens: studio ? new Set(extractTokens(studio)) : new Set<string>(),
+    };
   });
+
+  // 詞頻統計：出現在越多商品裡的詞，越不能當作「這兩件是同款」的證據
+  const docFreq = new Map<string, number>();
+  for (const l of tokenized) {
+    for (const token of l.tokenSet) {
+      docFreq.set(token, (docFreq.get(token) ?? 0) + 1);
+    }
+  }
+  const commonCutoff = Math.max(2, Math.ceil(listings.length * COMMON_TOKEN_RATIO));
 
   // 倒排索引：token → 擁有它的 listings，避免全量兩兩比較
   const index = new Map<string, number[]>();
@@ -199,15 +216,36 @@ export function computeMatches(listings: MatchInput[]): MatchPair[] {
         if (seen.has(key)) continue;
         seen.add(key);
 
+        // 關卡 1：兩邊都有工作室資訊時必須是同一家
+        const bothHaveStudio = a.studio !== null && b.studio !== null;
+        if (bothHaveStudio && !studiosMatch(a.studio!, b.studio!)) continue;
+
+        // 「商品證據」＝罕見、非比例、非工作室名的詞
+        const isEvidence = (token: string, side: typeof a) =>
+          !isScaleToken(token) &&
+          !side.studioTokens.has(token) &&
+          (docFreq.get(token) ?? 0) <= commonCutoff;
+
         let shared = 0;
-        let sharedDistinctive = 0;
-        for (const t of a.tokens) {
-          if (b.tokenSet.has(t)) {
-            shared++;
-            if (!isScaleToken(t) && !SERIES_UNITS.has(t)) sharedDistinctive++;
-          }
+        let distinctive = 0;
+        for (const token of a.tokens) {
+          if (!b.tokenSet.has(token)) continue;
+          shared++;
+          if (isEvidence(token, a) && isEvidence(token, b)) distinctive++; // 關卡 2
         }
-        if (sharedDistinctive < MIN_SHARED_TOKENS) continue;
+
+        const required = bothHaveStudio
+          ? MIN_DISTINCTIVE_SAME_STUDIO
+          : MIN_DISTINCTIVE_NO_STUDIO;
+        if (distinctive < required) continue;
+
+        // 關卡 3：覆蓋率——同款的商品名幾乎全部重疊，
+        // 同工作室的不同商品（暴怒小新 vs 江口洋介小新）只會部分重疊
+        const evidenceCount = (side: typeof a) =>
+          side.tokens.filter((t) => isEvidence(t, side)).length;
+        const minEvidence = Math.min(evidenceCount(a), evidenceCount(b));
+        if (minEvidence === 0 || distinctive / minEvidence < MIN_COVERAGE) continue;
+
         const score = dice(shared, a.tokens.length, b.tokens.length);
         if (score < MIN_SCORE) continue;
 
