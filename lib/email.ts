@@ -1,29 +1,34 @@
-import nodemailer from "nodemailer";
 import type { FeedbackCategory } from "./db/client";
 
-// 回報 email 通知：用站長自己的 Gmail 免費寄給自己。
-// 未設定 GMAIL_USER / GMAIL_APP_PASSWORD 時靜默略過（回報仍存資料庫，後台看得到）。
+// 回報 email 通知。
+//
+// 重要背景：Render 免費方案自 2025-09 起封鎖所有對外 SMTP 連線（25/465/587），
+// 且是「靜默丟包」——SMTP 寄信會永遠卡住。因此線上必須走 HTTPS 的寄信 API
+// （RESEND_API_KEY）；SMTP（GMAIL_*）只在本機或付費主機可用，保留作備援。
+//
+// 兩個鐵則：
+//   1. 寄信永遠不可擋住 API 回應（使用者必須立刻看到「已送出」）
+//   2. 未設定任何管道時靜默略過——回報已存資料庫，後台看得到
 const NOTIFY_TO = "gkcollectorwork@gmail.com";
+const SEND_TIMEOUT_MS = 8000;
 
-export async function sendFeedbackNotification(
+export function isEmailConfigured(): boolean {
+  const hasResend = Boolean(process.env.RESEND_API_KEY?.trim());
+  const hasGmail = Boolean(
+    process.env.GMAIL_USER?.trim() && process.env.GMAIL_APP_PASSWORD?.trim(),
+  );
+  return hasResend || hasGmail;
+}
+
+export function buildFeedbackEmail(
   category: FeedbackCategory,
   message: string,
   contact: string | null,
-): Promise<void> {
-  const user = process.env.GMAIL_USER?.trim();
-  const pass = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, ""); // 應用程式密碼常被貼成含空白
-
-  if (!user || !pass) return;
-
-  const transporter = nodemailer.createTransport({
-    service: "gmail",
-    auth: { user, pass },
-  });
-
+): { subject: string; text: string } {
   const isPartnership = category === "partnership";
   const subject = isPartnership
-    ? `🤝【合作邀約】GK Price Radar 收到新合作提案`
-    : `🛠【問題回報】GK Price Radar 收到新回報`;
+    ? "🤝【合作邀約】GK Price Radar 收到新合作提案"
+    : "🛠【問題回報】GK Price Radar 收到新回報";
 
   const lines = isPartnership
     ? [
@@ -43,15 +48,83 @@ export async function sendFeedbackNotification(
       ];
   lines.push("", "—", "後台信箱：https://gk-price-compare.onrender.com/admin/feedback");
 
-  try {
-    await transporter.sendMail({
-      from: `"GK Price Radar" <${user}>`,
-      to: NOTIFY_TO,
+  return { subject, text: lines.join("\n") };
+}
+
+// Resend：HTTPS API，不受 SMTP 封鎖影響（線上主要管道）
+async function sendViaResend(
+  apiKey: string,
+  subject: string,
+  text: string,
+): Promise<void> {
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from: process.env.RESEND_FROM?.trim() || "GK Price Radar <onboarding@resend.dev>",
+      to: [NOTIFY_TO],
       subject,
-      text: lines.join("\n"),
-    });
+      text,
+    }),
+    signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+  });
+  if (!res.ok) {
+    throw new Error(`Resend ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  }
+}
+
+// Gmail SMTP：本機與付費主機可用（Render 免費方案會卡住，故加硬性逾時）
+async function sendViaGmail(
+  user: string,
+  pass: string,
+  subject: string,
+  text: string,
+): Promise<void> {
+  const nodemailer = (await import("nodemailer")).default;
+  const transporter = nodemailer.createTransport({
+    service: "gmail",
+    auth: { user, pass },
+    connectionTimeout: SEND_TIMEOUT_MS,
+    greetingTimeout: SEND_TIMEOUT_MS,
+    socketTimeout: SEND_TIMEOUT_MS,
+  });
+  await transporter.sendMail({
+    from: `"GK Price Radar" <${user}>`,
+    to: NOTIFY_TO,
+    subject,
+    text,
+  });
+}
+
+// 呼叫端請用 void 不要 await（寄信與否都不影響回報已入庫）
+export async function sendFeedbackNotification(
+  category: FeedbackCategory,
+  message: string,
+  contact: string | null,
+): Promise<void> {
+  const resendKey = process.env.RESEND_API_KEY?.trim();
+  const gmailUser = process.env.GMAIL_USER?.trim();
+  // 應用程式密碼常被貼成含空白
+  const gmailPass = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, "");
+
+  if (!resendKey && !(gmailUser && gmailPass)) return;
+
+  const { subject, text } = buildFeedbackEmail(category, message, contact);
+
+  // 無論哪個管道，最多 SEND_TIMEOUT_MS 後放棄，絕不無限等待
+  const timeout = new Promise<never>((_, reject) =>
+    setTimeout(() => reject(new Error("email send timeout")), SEND_TIMEOUT_MS),
+  );
+
+  try {
+    const send = resendKey
+      ? sendViaResend(resendKey, subject, text)
+      : sendViaGmail(gmailUser!, gmailPass!, subject, text);
+    await Promise.race([send, timeout]);
   } catch (err) {
-    // 寄信失敗不影響回報本身（已存資料庫）
     console.error("feedback email failed:", err instanceof Error ? err.message : err);
   }
 }

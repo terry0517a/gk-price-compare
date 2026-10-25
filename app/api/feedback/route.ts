@@ -32,7 +32,9 @@ export async function POST(request: NextRequest) {
 
   const db = await getDb();
   await insertFeedback(db, message, contact || null, category);
-  // email 通知（未設定 Gmail 時自動略過；失敗不影響回報）
-  await sendFeedbackNotification(category, message, contact || null);
+  // 寄信「不可」await：Render 免費方案封鎖 SMTP 會讓連線無限卡住，
+  // 曾把這支 API 拖到逾時（使用者看到送出失敗，但資料其實已存）。
+  // 回報已入庫＝成功，通知是盡力而為。
+  void sendFeedbackNotification(category, message, contact || null);
   return NextResponse.json({ ok: true });
 }
