@@ -5,7 +5,7 @@ import {
   getComparablePairs,
   type StoredListing,
 } from "@/lib/db/client";
-import { distributorLabel } from "@/lib/distributors";
+import { DISTRIBUTOR_INFO, distributorLabel } from "@/lib/distributors";
 import { seriesRank } from "@/lib/matching";
 import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
 import ListingsBrowser from "./listings-browser";
@@ -131,7 +131,7 @@ export default async function HomePage({ searchParams }: PageProps) {
           一站掌握 GK 雕像全代理商價格與庫存
         </h1>
         <p className="mt-2 text-xs text-slate-500">
-          追蹤 {visible.length} 件商品 · 3 家代理商 ·{" "}
+          追蹤 {visible.length} 件商品 · {Object.keys(DISTRIBUTOR_INFO).length} 家代理商 ·{" "}
           <span className="live-dot mx-0.5 align-middle" /> 最後掃描 {lastUpdated}
         </p>
 

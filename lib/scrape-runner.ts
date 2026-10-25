@@ -36,6 +36,8 @@ interface Distributor {
   id: string;
   listProductUrls: () => Promise<string[]>;
   parseProductPage: (html: string) => ScrapedProduct;
+  // 回傳 true 代表此商品不入庫（例如無人島的【補款】尾款賣場）
+  shouldSkip?: (product: ScrapedProduct) => boolean;
 }
 
 const DISTRIBUTORS: Distributor[] = [
@@ -75,6 +77,7 @@ const DISTRIBUTORS: Distributor[] = [
       return uninhabitedisland.pickLatestByDateSlug(urls, 60);
     },
     parseProductPage: uninhabitedisland.parseProductPage,
+    shouldSkip: (product) => uninhabitedisland.isBalancePaymentListing(product.name),
   },
   {
     id: "toystation",
@@ -175,6 +178,10 @@ export async function runScrape(options: ScrapeOptions = {}): Promise<ScrapeSumm
       try {
         const html = await fetchHtml(url);
         const product = distributor.parseProductPage(html);
+        if (distributor.shouldSkip?.(product)) {
+          await sleep(500);
+          continue;
+        }
         const contentRating = detectRating(product.name);
         await upsertListing(db, {
           distributor: distributor.id,
