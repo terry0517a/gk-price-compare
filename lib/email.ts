@@ -14,6 +14,17 @@ import type { FeedbackCategory } from "./db/client";
 // 只能寄達「註冊 Resend 帳號的那個信箱」——收不到信時先確認這點。
 const SEND_TIMEOUT_MS = 8000;
 
+// 合作邀約必須留 email：站長在信箱直接按「回覆」就能聯絡對方（Reply-To）
+export function isEmailAddress(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value.trim());
+}
+
+export function replyToFor(contact: string | null): string | null {
+  if (!contact) return null;
+  const trimmed = contact.trim();
+  return isEmailAddress(trimmed) ? trimmed : null;
+}
+
 export function notifyTo(): string {
   return process.env.NOTIFY_EMAIL?.trim() || "gkcollectorwork@gmail.com";
 }
@@ -53,6 +64,7 @@ export function buildFeedbackEmail(
         "有新的合作邀約！",
         "",
         `聯絡方式：${contact ?? "（未留）"}`,
+        "（可直接回覆這封信聯絡對方）",
         "",
         "─── 合作內容 ───",
         message,
@@ -74,6 +86,7 @@ async function sendViaBrevo(
   apiKey: string,
   subject: string,
   text: string,
+  replyTo: string | null,
 ): Promise<void> {
   const res = await fetch("https://api.brevo.com/v3/smtp/email", {
     method: "POST",
@@ -85,6 +98,7 @@ async function sendViaBrevo(
     body: JSON.stringify({
       sender: { name: "GK Price Radar", email: senderEmail() },
       to: [{ email: notifyTo() }],
+      ...(replyTo ? { replyTo: { email: replyTo } } : {}),
       subject,
       textContent: text,
     }),
@@ -100,6 +114,7 @@ async function sendViaResend(
   apiKey: string,
   subject: string,
   text: string,
+  replyTo: string | null,
 ): Promise<void> {
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -110,6 +125,7 @@ async function sendViaResend(
     body: JSON.stringify({
       from: process.env.RESEND_FROM?.trim() || "GK Price Radar <onboarding@resend.dev>",
       to: [notifyTo()],
+      ...(replyTo ? { reply_to: replyTo } : {}),
       subject,
       text,
     }),
@@ -126,6 +142,7 @@ async function sendViaGmail(
   pass: string,
   subject: string,
   text: string,
+  replyTo: string | null,
 ): Promise<void> {
   const nodemailer = (await import("nodemailer")).default;
   const transporter = nodemailer.createTransport({
@@ -138,6 +155,7 @@ async function sendViaGmail(
   await transporter.sendMail({
     from: `"GK Price Radar" <${user}>`,
     to: notifyTo(),
+    ...(replyTo ? { replyTo } : {}),
     subject,
     text,
   });
@@ -153,6 +171,8 @@ export async function sendFeedbackNotification(
   if (provider === "none") return;
 
   const { subject, text } = buildFeedbackEmail(category, message, contact);
+  // 對方留的是 email 時設為回覆地址，站長按「回覆」就直接聯絡到對方
+  const replyTo = replyToFor(contact);
 
   // 無論哪個管道，最多 SEND_TIMEOUT_MS 後放棄，絕不無限等待
   const timeout = new Promise<never>((_, reject) =>
@@ -162,15 +182,16 @@ export async function sendFeedbackNotification(
   try {
     const send =
       provider === "brevo"
-        ? sendViaBrevo(process.env.BREVO_API_KEY!.trim(), subject, text)
+        ? sendViaBrevo(process.env.BREVO_API_KEY!.trim(), subject, text, replyTo)
         : provider === "resend"
-          ? sendViaResend(process.env.RESEND_API_KEY!.trim(), subject, text)
+          ? sendViaResend(process.env.RESEND_API_KEY!.trim(), subject, text, replyTo)
           : sendViaGmail(
               process.env.GMAIL_USER!.trim(),
               // 應用程式密碼常被貼成含空白
               process.env.GMAIL_APP_PASSWORD!.replace(/\s+/g, ""),
               subject,
               text,
+              replyTo,
             );
     await Promise.race([send, timeout]);
   } catch (err) {

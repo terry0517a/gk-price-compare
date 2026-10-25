@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb, insertFeedback, type FeedbackCategory } from "@/lib/db/client";
-import { sendFeedbackNotification } from "@/lib/email";
+import { sendFeedbackNotification, isEmailAddress } from "@/lib/email";
 
 export const dynamic = "force-dynamic";
 
@@ -23,8 +23,9 @@ export async function POST(request: NextRequest) {
   if (!message) {
     return NextResponse.json({ error: "請填寫內容" }, { status: 400 });
   }
-  if (category === "partnership" && !contact) {
-    return NextResponse.json({ error: "合作邀約請留下聯絡方式" }, { status: 400 });
+  // 合作邀約必須留「可回信的 email」，否則收到也無從聯絡
+  if (category === "partnership" && !isEmailAddress(contact)) {
+    return NextResponse.json({ error: "合作邀約請留下有效的 Email" }, { status: 400 });
   }
   if (message.length > MAX_MESSAGE || contact.length > MAX_CONTACT) {
     return NextResponse.json({ error: "內容過長" }, { status: 400 });

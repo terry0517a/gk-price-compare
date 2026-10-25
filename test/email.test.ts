@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { buildFeedbackEmail, isEmailConfigured, pickProvider } from "../lib/email";
+import {
+  buildFeedbackEmail,
+  isEmailConfigured,
+  pickProvider,
+  replyToFor,
+} from "../lib/email";
 
 const ORIGINAL_ENV = { ...process.env };
 
@@ -65,5 +70,29 @@ describe("buildFeedbackEmail", () => {
     expect(mail.subject).toContain("問題回報");
     expect(mail.text).toContain("價格不對");
     expect(mail.text).toContain("未留聯絡方式");
+  });
+});
+
+describe("replyToFor", () => {
+  it("uses the sender's email so 回覆 reaches them directly", () => {
+    expect(replyToFor("biz@example.com")).toBe("biz@example.com");
+    expect(replyToFor("  Biz@Example.com  ")).toBe("Biz@Example.com");
+  });
+
+  it("is null when the contact is not an email (LINE ID, phone, blank)", () => {
+    expect(replyToFor("line: terry123")).toBeNull();
+    expect(replyToFor("0912345678")).toBeNull();
+    expect(replyToFor(null)).toBeNull();
+  });
+});
+
+describe("isEmailAddress", () => {
+  it("accepts normal addresses and rejects junk", async () => {
+    const { isEmailAddress } = await import("../lib/email");
+    expect(isEmailAddress("a@b.co")).toBe(true);
+    expect(isEmailAddress("studio.name+tag@mail.example.com")).toBe(true);
+    expect(isEmailAddress("not-an-email")).toBe(false);
+    expect(isEmailAddress("a@b")).toBe(false);
+    expect(isEmailAddress("")).toBe(false);
   });
 });

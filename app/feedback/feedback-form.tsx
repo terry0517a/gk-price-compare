@@ -87,18 +87,18 @@ export default function FeedbackForm() {
       />
 
       <label className="mt-4 block text-sm text-slate-300" htmlFor="fb-contact">
-        聯絡方式{" "}
+        {isPartnership ? "你的 Email" : "聯絡方式"}{" "}
         <span className="text-slate-500">
-          {isPartnership ? "（必填，否則無法回覆合作）" : "（選填，方便我們回覆你）"}
+          {isPartnership ? "（必填，我們會直接回信給你）" : "（選填，方便我們回覆你）"}
         </span>
       </label>
       <input
         id="fb-contact"
-        type="text"
+        type={isPartnership ? "email" : "text"}
         value={contact}
         onChange={(e) => setContact(e.target.value)}
         maxLength={200}
-        placeholder="Email、LINE ID 或其他"
+        placeholder={isPartnership ? "your-name@example.com" : "Email、LINE ID 或其他"}
         className="glass mt-2 w-full rounded-lg px-3.5 py-2.5 text-base text-slate-100 placeholder-slate-500 outline-none focus:border-sky-400/50 sm:text-sm"
       />
 
@@ -109,7 +109,11 @@ export default function FeedbackForm() {
       <button
         type="button"
         onClick={submit}
-        disabled={!message.trim() || (isPartnership && !contact.trim()) || status === "sending"}
+        disabled={
+          !message.trim() ||
+          (isPartnership && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(contact.trim())) ||
+          status === "sending"
+        }
         className="mt-5 w-full rounded-lg bg-sky-500 px-6 py-3 text-sm font-medium text-white transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
       >
         {status === "sending" ? "送出中…" : "送出回報"}
