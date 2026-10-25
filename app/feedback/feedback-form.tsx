@@ -5,6 +5,7 @@ import { useState } from "react";
 export default function FeedbackForm() {
   const [message, setMessage] = useState("");
   const [contact, setContact] = useState("");
+  const [category, setCategory] = useState<"issue" | "partnership">("issue");
   const [status, setStatus] = useState<"idle" | "sending" | "done" | "error">("idle");
 
   async function submit() {
@@ -14,7 +15,7 @@ export default function FeedbackForm() {
       const res = await fetch("/api/feedback", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message, contact }),
+        body: JSON.stringify({ message, contact, category }),
       });
       if (!res.ok) throw new Error();
       setStatus("done");
@@ -41,10 +42,39 @@ export default function FeedbackForm() {
     );
   }
 
+  const isPartnership = category === "partnership";
+
   return (
     <div className="glass rounded-xl p-5 sm:p-6">
+      {/* 分類切換：問題回報／合作邀約（後台以不同格式顯示） */}
+      <div className="mb-5 grid grid-cols-2 gap-2">
+        {(
+          [
+            ["issue", "問題回報", "網站問題、資料錯誤、功能建議"],
+            ["partnership", "合作邀約", "代理商、工作室或其他合作提案"],
+          ] as const
+        ).map(([value, label, desc]) => (
+          <button
+            key={value}
+            type="button"
+            onClick={() => setCategory(value)}
+            className={`rounded-lg border px-3 py-2.5 text-left transition ${
+              category === value
+                ? "border-sky-400/60 bg-sky-400/10"
+                : "border-slate-600/40 hover:border-sky-400/30"
+            }`}
+          >
+            <p className={`text-sm font-medium ${category === value ? "text-sky-300" : "text-slate-300"}`}>
+              {label}
+            </p>
+            <p className="mt-0.5 text-[11px] text-slate-500">{desc}</p>
+          </button>
+        ))}
+      </div>
+
       <label className="block text-sm text-slate-300" htmlFor="fb-message">
-        問題或建議 <span className="text-slate-500">（必填）</span>
+        {isPartnership ? "合作內容" : "問題或建議"}{" "}
+        <span className="text-slate-500">（必填）</span>
       </label>
       <textarea
         id="fb-message"
@@ -57,7 +87,10 @@ export default function FeedbackForm() {
       />
 
       <label className="mt-4 block text-sm text-slate-300" htmlFor="fb-contact">
-        聯絡方式 <span className="text-slate-500">（選填，方便我們回覆你）</span>
+        聯絡方式{" "}
+        <span className="text-slate-500">
+          {isPartnership ? "（必填，否則無法回覆合作）" : "（選填，方便我們回覆你）"}
+        </span>
       </label>
       <input
         id="fb-contact"
@@ -76,7 +109,7 @@ export default function FeedbackForm() {
       <button
         type="button"
         onClick={submit}
-        disabled={!message.trim() || status === "sending"}
+        disabled={!message.trim() || (isPartnership && !contact.trim()) || status === "sending"}
         className="mt-5 w-full rounded-lg bg-sky-500 px-6 py-3 text-sm font-medium text-white transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
       >
         {status === "sending" ? "送出中…" : "送出回報"}

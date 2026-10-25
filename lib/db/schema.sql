@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS feedback (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   message TEXT NOT NULL,
   contact TEXT,
+  category TEXT NOT NULL DEFAULT 'issue',
   created_at TEXT NOT NULL
 );
 
