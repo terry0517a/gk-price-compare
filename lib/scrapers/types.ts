@@ -64,3 +64,8 @@ export function normalizeDescription(raw: string | null | undefined): string | n
     ? `${text.slice(0, MAX_DESCRIPTION_LENGTH)}…`
     : text;
 }
+
+// 【補款】賣場的標價是「尾款餘額」不是售價，入庫會污染比價——所有代理商一律跳過
+export function isBalancePaymentListing(name: string): boolean {
+  return name.includes("補款");
+}

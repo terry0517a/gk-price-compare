@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getDb, getAllListings } from "@/lib/db/client";
 import { distributorLabel } from "@/lib/distributors";
-import { isBalancePaymentListing } from "@/lib/scrapers/uninhabitedisland";
+import { isBalancePaymentListing } from "@/lib/scrapers/types";
 import { extractStudio, studioKey } from "@/lib/studio";
 import SiteHeader from "../../site-header";
 import SiteFooter from "../../site-footer";
