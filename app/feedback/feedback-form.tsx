@@ -2,10 +2,14 @@
 
 import { useState } from "react";
 
-export default function FeedbackForm() {
+export default function FeedbackForm({
+  initialCategory = "issue",
+}: {
+  initialCategory?: "issue" | "partnership";
+}) {
   const [message, setMessage] = useState("");
   const [contact, setContact] = useState("");
-  const [category, setCategory] = useState<"issue" | "partnership">("issue");
+  const [category, setCategory] = useState<"issue" | "partnership">(initialCategory);
   const [status, setStatus] = useState<"idle" | "sending" | "done" | "error">("idle");
 
   async function submit() {

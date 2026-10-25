@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getDb, getAllListings, listFeedback } from "@/lib/db/client";
 import SiteHeader from "../site-header";
 import SiteFooter from "../site-footer";
+import AdminNav from "./admin-nav";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +44,7 @@ export default async function AdminPage() {
       <header className="pb-6 pt-10">
         <p className="overline-label">Admin</p>
         <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-50">管理後台</h1>
+        <AdminNav current="/admin" />
       </header>
 
       <div className="grid gap-3 sm:grid-cols-3">
