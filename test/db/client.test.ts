@@ -14,6 +14,7 @@ import {
   insertFeedback,
   listFeedback,
   getComparablePairs,
+  getListingsSummary,
   recordPriceSnapshots,
   getPriceHistory,
   setReviewStatus,
@@ -204,6 +205,21 @@ describe("db client", () => {
     const ts = rows.find((r) => r.distributor === "toystation");
     expect(ts?.siteTotal).toBe(7300);
     expect(ts?.updatedAt).toBeTruthy();
+  });
+
+  it("getListingsSummary returns list-view fields without the heavy description", async () => {
+    await upsertListing(
+      db,
+      makeListing({
+        name: "摘要測試",
+        description: "很長的商品介紹".repeat(50),
+        variants: [{ label: "標準版", price: 1000 }],
+      }),
+    );
+    const [row] = await getListingsSummary(db);
+    expect(row.name).toBe("摘要測試");
+    expect(row.variants).toEqual([{ label: "標準版", price: 1000 }]);
+    expect("description" in row).toBe(false);
   });
 
   it("stores and lists feedback newest-first with categories", async () => {

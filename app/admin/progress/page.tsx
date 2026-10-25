@@ -31,9 +31,16 @@ export default async function ProgressPage() {
     return { id, siteTotal, ingested, pct, pending: pendingBy.get(id) ?? 0 };
   });
 
+  // 入庫總數與「首頁看得到的數量」常被誤會，這裡明確拆解
   const totalIngested = all.length;
   const totalSite = rows.reduce((sum, r) => sum + (r.siteTotal ?? 0), 0);
   const totalPending = all.filter((l) => l.reviewStatus === "pending").length;
+  const liveOnHome = all.filter(
+    (l) => l.reviewStatus === "approved" && l.contentRating === "general",
+  ).length;
+  const inZones = all.filter(
+    (l) => l.reviewStatus === "approved" && l.contentRating !== "general",
+  ).length;
   const lastUpdate = progress.length
     ? progress.map((p) => p.updatedAt).sort().at(-1)
     : null;
@@ -56,25 +63,34 @@ export default async function ProgressPage() {
         <AdminNav current="/admin/progress" />
       </header>
 
-      {/* 總覽 */}
-      <div className="grid grid-cols-3 gap-2.5">
+      {/* 總覽：入庫 = 首頁可見 + 分級專區 + 待審 */}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         <div className="stat-card">
           <p className="stat-value text-xl font-semibold text-slate-50">
             {totalIngested.toLocaleString()}
           </p>
-          <p className="text-[11px] text-slate-500">已入庫商品</p>
+          <p className="text-[11px] text-slate-500">已入庫（資料庫總數）</p>
         </div>
         <div className="stat-card">
-          <p className="stat-value text-xl font-semibold text-slate-50">
-            {totalSite ? totalSite.toLocaleString() : "計算中"}
+          <p className="stat-value text-xl font-semibold text-emerald-400">
+            {liveOnHome.toLocaleString()}
           </p>
-          <p className="text-[11px] text-slate-500">四站總商品數</p>
+          <p className="text-[11px] text-slate-500">首頁可見（已審核一般）</p>
         </div>
         <div className="stat-card">
-          <p className="stat-value text-xl font-semibold text-slate-50">{totalPending}</p>
-          <p className="text-[11px] text-slate-500">待人工審核</p>
+          <p className="stat-value text-xl font-semibold text-amber-400">{totalPending}</p>
+          <p className="text-[11px] text-slate-500">待人工審核（隱藏中）</p>
+        </div>
+        <div className="stat-card">
+          <p className="stat-value text-xl font-semibold text-slate-300">{inZones}</p>
+          <p className="text-[11px] text-slate-500">性感系／18+ 專區</p>
         </div>
       </div>
+      <p className="mt-2 text-[11px] text-slate-500">
+        入庫 {totalIngested.toLocaleString()} ＝ 首頁 {liveOnHome.toLocaleString()} ＋ 待審{" "}
+        {totalPending} ＋ 專區 {inZones}
+        {totalSite > 0 && `　|　四站全站共 ${totalSite.toLocaleString()} 件`}
+      </p>
 
       {/* 各家進度條 */}
       <div className="mt-6 space-y-4">

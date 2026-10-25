@@ -1,9 +1,9 @@
 import Link from "next/link";
 import {
   getDb,
-  getAllListings,
+  getListingsSummary,
   getComparablePairs,
-  type StoredListing,
+  type ListingSummary,
 } from "@/lib/db/client";
 import { DISTRIBUTOR_INFO, distributorLabel } from "@/lib/distributors";
 import { seriesRank } from "@/lib/matching";
@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 
 const stripPrefix = (name: string) => name.replace(/^(【[^】]*】\s*)+/, "");
 
-function MiniCard({ listing }: { listing: StoredListing }) {
+function MiniCard({ listing }: { listing: ListingSummary }) {
   return (
     <Link
       href={`/item/${listing.id}`}
@@ -66,7 +66,7 @@ interface PageProps {
 export default async function HomePage({ searchParams }: PageProps) {
   const { q = "", series: seriesParam = "" } = await searchParams;
   const db = await getDb();
-  const all = await getAllListings(db);
+  const all = await getListingsSummary(db);
   // 首頁只顯示一般分級；性感系與 18+ 各自有專區
   const visible = all
     .filter((l) => l.contentRating === "general" && l.reviewStatus === "approved")
