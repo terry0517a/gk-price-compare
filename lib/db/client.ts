@@ -396,3 +396,37 @@ export async function getPriceHistory(
     recordedAt: String(row.recordedAt),
   }));
 }
+
+// 全目錄回填進度：各代理商「全站商品總數」（回填腳本每晚更新），
+// 搭配 listings 的實際入庫數就能算完成率
+export interface BackfillProgress {
+  distributor: string;
+  siteTotal: number;
+  updatedAt: string;
+}
+
+export async function upsertBackfillProgress(
+  database: Client,
+  distributor: string,
+  siteTotal: number,
+): Promise<void> {
+  await database.execute({
+    sql: `INSERT INTO backfill_progress (distributor, site_total, updated_at)
+          VALUES (:distributor, :siteTotal, :updatedAt)
+          ON CONFLICT(distributor) DO UPDATE SET
+            site_total = excluded.site_total,
+            updated_at = excluded.updated_at`,
+    args: { distributor, siteTotal, updatedAt: new Date().toISOString() },
+  });
+}
+
+export async function listBackfillProgress(database: Client): Promise<BackfillProgress[]> {
+  const result = await database.execute(
+    "SELECT distributor, site_total AS siteTotal, updated_at AS updatedAt FROM backfill_progress ORDER BY distributor",
+  );
+  return result.rows.map((row) => ({
+    distributor: String(row.distributor),
+    siteTotal: Number(row.siteTotal),
+    updatedAt: String(row.updatedAt),
+  }));
+}

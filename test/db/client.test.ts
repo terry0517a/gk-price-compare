@@ -17,6 +17,8 @@ import {
   recordPriceSnapshots,
   getPriceHistory,
   setReviewStatus,
+  upsertBackfillProgress,
+  listBackfillProgress,
   replaceAllMatches,
   type Listing,
 } from "../../lib/db/client";
@@ -191,6 +193,17 @@ describe("db client", () => {
     expect(pairs[0].b.id).toBe(b.id);
     expect(pairs[0].a.name).toBe("A 商品");
     expect(pairs[0].b.price).toBe(800);
+  });
+
+  it("tracks backfill progress per distributor (upsert semantics)", async () => {
+    await upsertBackfillProgress(db, "toystation", 7210);
+    await upsertBackfillProgress(db, "toyer", 26000);
+    await upsertBackfillProgress(db, "toystation", 7300); // 更新同店
+    const rows = await listBackfillProgress(db);
+    expect(rows).toHaveLength(2);
+    const ts = rows.find((r) => r.distributor === "toystation");
+    expect(ts?.siteTotal).toBe(7300);
+    expect(ts?.updatedAt).toBeTruthy();
   });
 
   it("stores and lists feedback newest-first", async () => {
