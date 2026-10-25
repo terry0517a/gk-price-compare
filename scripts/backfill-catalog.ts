@@ -1,6 +1,6 @@
 // 全目錄回填：一家一家把代理商的全部商品抓進資料庫（每晚一批，禮貌節流）。
-// 用法：npx tsx scripts/backfill-catalog.ts [--distributor=ID] [--batch=400]
-// 不指定 distributor 時自動選「還有未入庫商品」的第一家（順序固定，吃完換下一家）。
+// 用法：npx tsx scripts/backfill-catalog.ts [--distributor=ID] [--batch=250]
+// 預設「四家並行」：每晚每家各抓一批（各自節流互不影響），最後統一彙整配對。
 import { getDb, getAllListings, upsertListing, upsertBackfillProgress } from "../lib/db/client";
 import { detectSeries, detectRating } from "../lib/matching";
 import { enrichAndMatch } from "../lib/scrape-runner";
@@ -109,74 +109,80 @@ const SOURCES: CatalogSource[] = [
 
 async function main() {
   const distArg = process.argv.find((a) => a.startsWith("--distributor="))?.split("=")[1];
-  const batch = Number(process.argv.find((a) => a.startsWith("--batch="))?.split("=")[1] ?? 400);
+  const batch = Number(process.argv.find((a) => a.startsWith("--batch="))?.split("=")[1] ?? 250);
 
   const db = await getDb();
   const existing = new Set((await getAllListings(db)).map((l) => l.sourceUrl));
 
   const sources = distArg ? SOURCES.filter((s) => s.id === distArg) : SOURCES;
-  // 先把每一家的全站總數都記進進度表（/progress 頁即時顯示用），再挑本批目標
-  let target: CatalogSource | null = null;
-  let todo: string[] = [];
+
+  // 階段一：各家列全站網址、記錄進度、取各自的本批清單
+  const jobs: { source: CatalogSource; todo: string[] }[] = [];
   for (const source of sources) {
     if (!(await productsAllowedByRobots(source.origin))) {
       console.log(`[robots] ${source.id} 不允許抓取商品頁，跳過`);
       continue;
     }
-    const all = await source.allUrls();
-    const fresh = all.filter((u) => !existing.has(u));
-    await upsertBackfillProgress(db, source.id, all.length);
-    console.log(`${source.id}: 全站 ${all.length} 筆，未入庫 ${fresh.length} 筆`);
-    if (!target && fresh.length > 0) {
-      target = source;
-      todo = fresh.slice(0, batch);
+    try {
+      const all = await source.allUrls();
+      const fresh = all.filter((u) => !existing.has(u));
+      await upsertBackfillProgress(db, source.id, all.length);
+      console.log(`${source.id}: 全站 ${all.length} 筆，未入庫 ${fresh.length} 筆`);
+      if (fresh.length > 0) jobs.push({ source, todo: fresh.slice(0, batch) });
+    } catch (err) {
+      console.log(`[列表失敗] ${source.id}:`, err instanceof Error ? err.message : err);
     }
   }
 
-  if (!target) {
+  if (jobs.length === 0) {
     console.log("全部來源都已入庫完畢 ✅");
     process.exit(0);
   }
 
-  console.log(`本批處理 ${target.id} × ${todo.length} 筆`);
-  let ok = 0;
-  let fail = 0;
-  let skipped = 0;
-  for (const url of todo) {
-    try {
-      const product = target.parse(await get(url));
-      if (target.shouldSkip?.(product)) {
-        skipped++;
-      } else {
-        const contentRating = detectRating(product.name);
-        await upsertListing(db, {
-          distributor: target.id,
-          name: product.name,
-          price: product.price,
-          currency: "TWD",
-          stockStatus: product.stockStatus,
-          sourceUrl: url,
-          imageUrl: product.imageUrl,
-          scrapedAt: new Date().toISOString(),
-          series: detectSeries(product.name),
-          contentRating,
-          ratingSource: "auto",
-          description: product.description,
-          isFeatured: false,
-          variants: product.variants,
-          // 隔離待審：一般分級新商品隱藏待人工看圖
-          reviewStatus: contentRating === "general" ? "pending" : "approved",
-        });
-        ok++;
+  // 階段二：四家「並行」各吃各的批（每家內部仍節流，對單一店家的壓力不變）
+  async function runJob({ source, todo }: { source: CatalogSource; todo: string[] }) {
+    let ok = 0;
+    let fail = 0;
+    let skipped = 0;
+    for (const url of todo) {
+      try {
+        const product = source.parse(await get(url));
+        if (source.shouldSkip?.(product)) {
+          skipped++;
+        } else {
+          const contentRating = detectRating(product.name);
+          await upsertListing(db, {
+            distributor: source.id,
+            name: product.name,
+            price: product.price,
+            currency: "TWD",
+            stockStatus: product.stockStatus,
+            sourceUrl: url,
+            imageUrl: product.imageUrl,
+            scrapedAt: new Date().toISOString(),
+            series: detectSeries(product.name),
+            contentRating,
+            ratingSource: "auto",
+            description: product.description,
+            isFeatured: false,
+            variants: product.variants,
+            // 隔離待審：一般分級新商品隱藏待人工看圖
+            reviewStatus: contentRating === "general" ? "pending" : "approved",
+          });
+          ok++;
+        }
+      } catch (err) {
+        fail++;
+        if (fail <= 3) console.log(`[${source.id}]`, url.slice(-36), err instanceof Error ? err.message : err);
       }
-    } catch (err) {
-      fail++;
-      if (fail <= 5) console.log("skip", url.slice(-40), err instanceof Error ? err.message : err);
+      await sleep(THROTTLE_MS);
     }
-    await sleep(THROTTLE_MS);
+    console.log(`${source.id} 本批完成 ok=${ok} skipped=${skipped} fail=${fail}`);
   }
-  console.log(`完成 ok=${ok} skipped=${skipped} fail=${fail}`);
 
+  await Promise.all(jobs.map(runJob));
+
+  // 階段三：統一彙整（作品標記、同款配對、價格快照）
   const enrichment = await enrichAndMatch(db);
   console.log("enrich:", JSON.stringify(enrichment));
   process.exit(0);

@@ -46,8 +46,8 @@ export default function SiteFooter() {
               </Link>
             </li>
             <li>
-              <Link href="/progress" className="text-slate-400 hover:text-slate-200">
-                資料回填進度
+              <Link href="/admin" className="text-slate-400 hover:text-slate-200">
+                管理後台
               </Link>
             </li>
             <li>

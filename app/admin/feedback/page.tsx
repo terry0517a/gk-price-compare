@@ -1,0 +1,50 @@
+import Link from "next/link";
+import { getDb, listFeedback } from "@/lib/db/client";
+import SiteHeader from "../../site-header";
+import SiteFooter from "../../site-footer";
+
+export const dynamic = "force-dynamic";
+
+export const metadata = { title: "回報信箱｜管理後台" };
+
+export default async function AdminFeedbackPage() {
+  const db = await getDb();
+  const entries = await listFeedback(db);
+
+  return (
+    <main className="mx-auto max-w-3xl px-4 pb-12 pt-5 sm:px-6">
+      <SiteHeader />
+      <header className="pb-6 pt-10">
+        <p className="overline-label">
+          <Link href="/admin" className="hover:text-sky-300">Admin</Link> / Feedback
+        </p>
+        <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-50">回報信箱</h1>
+        <p className="mt-2 text-sm text-slate-400">共 {entries.length} 則（新到舊）。</p>
+      </header>
+
+      {entries.length === 0 ? (
+        <div className="glass rounded-xl p-10 text-center text-slate-400">
+          <p className="text-sm">目前沒有回報。</p>
+        </div>
+      ) : (
+        <ul className="space-y-3">
+          {entries.map((entry) => (
+            <li key={entry.id} className="glass rounded-xl p-4">
+              <p className="whitespace-pre-line text-sm leading-relaxed text-slate-200">
+                {entry.message}
+              </p>
+              <p className="mt-2 text-[11px] text-slate-500">
+                {new Date(entry.createdAt).toLocaleString("zh-TW")}
+                {entry.contact && (
+                  <span className="ml-2 text-sky-400">聯絡方式：{entry.contact}</span>
+                )}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <SiteFooter />
+    </main>
+  );
+}

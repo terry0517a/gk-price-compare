@@ -14,7 +14,7 @@ on:
       batch:
         description: "本批數量"
         required: false
-        default: "400"
+        default: "250"
 
 jobs:
   backfill:
@@ -33,4 +33,4 @@ jobs:
         run: |
           ARGS=""
           if [ -n "${{ inputs.distributor }}" ]; then ARGS="--distributor=${{ inputs.distributor }}"; fi
-          npx tsx scripts/backfill-catalog.ts $ARGS --batch=${{ inputs.batch || '400' }}
+          npx tsx scripts/backfill-catalog.ts $ARGS --batch=${{ inputs.batch || '250' }}
