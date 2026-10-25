@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   parseProductPage,
   pickLatestByDateSlug,
+  isBalancePaymentListing,
 } from "../../lib/scrapers/uninhabitedisland";
 
 const productFixture = fs.readFileSync(
@@ -17,6 +18,15 @@ describe("uninhabitedisland parseProductPage", () => {
     expect(product.name).toContain("姬子");
     expect(product.price).toBe(2880);
     expect(["in_stock", "preorder", "sold_out"]).toContain(product.stockStatus);
+  });
+});
+
+describe("isBalancePaymentListing", () => {
+  it("flags 補款 listings (balance-due pages whose price is the remainder, not the sale price)", () => {
+    expect(isBalancePaymentListing("【補款】海賊王 GK 蒐藏雕像 四檔魯夫 [UNO工作室]")).toBe(true);
+    expect(isBalancePaymentListing("【補款專用】海外發貨")).toBe(true);
+    expect(isBalancePaymentListing("【現貨】Hot Toys MMS624 蜘蛛人")).toBe(false);
+    expect(isBalancePaymentListing("【預購】鏈鋸人 GK 蒐藏雕像")).toBe(false);
   });
 });
 
