@@ -3,12 +3,12 @@
 // 預設「四家並行」：每晚每家各抓一批（各自節流互不影響），最後統一彙整配對。
 import { getDb, getAllListings, upsertListing, upsertBackfillProgress } from "../lib/db/client";
 import { detectSeries, detectRating } from "../lib/matching";
-import { enrichAndMatch } from "../lib/scrape-runner";
+import { enrichAndMatch, reviewStatusFor } from "../lib/scrape-runner";
 import * as kytoyscollection from "../lib/scrapers/kytoyscollection";
 import * as toyer from "../lib/scrapers/toyer";
 import * as toystation from "../lib/scrapers/toystation";
 import * as uninhabitedisland from "../lib/scrapers/uninhabitedisland";
-import type { ScrapedProduct } from "../lib/scrapers/types";
+import { isBalancePaymentListing, type ScrapedProduct } from "../lib/scrapers/types";
 
 const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
@@ -147,7 +147,7 @@ async function main() {
     for (const url of todo) {
       try {
         const product = source.parse(await get(url));
-        if (source.shouldSkip?.(product)) {
+        if (isBalancePaymentListing(product.name) || source.shouldSkip?.(product)) {
           skipped++;
         } else {
           const contentRating = detectRating(product.name);
@@ -167,7 +167,7 @@ async function main() {
             isFeatured: false,
             variants: product.variants,
             // 隔離待審：一般分級新商品隱藏待人工看圖
-            reviewStatus: contentRating === "general" ? "pending" : "approved",
+            reviewStatus: reviewStatusFor(contentRating),
           });
           ok++;
         }

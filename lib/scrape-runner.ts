@@ -3,7 +3,7 @@ import * as kytoyscollection from "./scrapers/kytoyscollection";
 import * as toyer from "./scrapers/toyer";
 import * as toystation from "./scrapers/toystation";
 import * as uninhabitedisland from "./scrapers/uninhabitedisland";
-import type { ScrapedProduct } from "./scrapers/types";
+import { isBalancePaymentListing, type ScrapedProduct } from "./scrapers/types";
 import {
   getDb,
   upsertListing,
@@ -12,7 +12,12 @@ import {
   replaceAllMatches,
   recordPriceSnapshots,
 } from "./db/client";
-import { detectSeries, detectRating, computeMatches } from "./matching";
+import {
+  detectSeries,
+  detectRating,
+  computeMatches,
+  type ContentRating,
+} from "./matching";
 
 const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
@@ -109,6 +114,14 @@ export interface ScrapeSummary {
   enrichment?: { enriched: number; matchPairs: number } | { error: string };
 }
 
+// 新商品的審核狀態：
+//   general    → 待審（人工看圖才上首頁）
+//   suggestive → 待審（關鍵字可能低估：實際全裸卻只判擦邊，會落在較寬鬆的閘門後）
+//   adult      → 直接進最嚴格的專區，沒有低估風險
+export function reviewStatusFor(rating: ContentRating): "pending" | "approved" {
+  return rating === "adult" ? "approved" : "pending";
+}
+
 // 對全部 listings 回填作品/分級標記（只寫入有變動的列），並全量重建跨代理商配對表。
 // 新抓的商品在 upsert 時就帶好標記，這裡主要處理字典更新後的舊資料。
 export async function enrichAndMatch(
@@ -178,7 +191,8 @@ export async function runScrape(options: ScrapeOptions = {}): Promise<ScrapeSumm
       try {
         const html = await fetchHtml(url);
         const product = distributor.parseProductPage(html);
-        if (distributor.shouldSkip?.(product)) {
+        // 補款賣場（標價是尾款餘額）所有代理商一律跳過
+        if (isBalancePaymentListing(product.name) || distributor.shouldSkip?.(product)) {
           await sleep(500);
           continue;
         }
@@ -202,7 +216,7 @@ export async function runScrape(options: ScrapeOptions = {}): Promise<ScrapeSumm
           variants: product.variants,
           // 隔離待審：關鍵字判「一般」的新商品先隱藏，人工看圖放行才上首頁；
           // 性感系/18+ 反正只進各自專區，直接放行（重抓不會把 approved 退回）
-          reviewStatus: contentRating === "general" ? "pending" : "approved",
+          reviewStatus: reviewStatusFor(contentRating),
         });
         success++;
         items.push({

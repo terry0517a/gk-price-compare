@@ -4,8 +4,8 @@ import path from "node:path";
 import {
   parseProductPage,
   pickLatestByDateSlug,
-  isBalancePaymentListing,
 } from "../../lib/scrapers/uninhabitedisland";
+import { isBalancePaymentListing } from "../../lib/scrapers/types";
 
 const productFixture = fs.readFileSync(
   path.join(__dirname, "..", "fixtures", "uninhabitedisland-product.html"),
@@ -21,8 +21,9 @@ describe("uninhabitedisland parseProductPage", () => {
   });
 });
 
-describe("isBalancePaymentListing", () => {
+describe("isBalancePaymentListing（所有代理商通用）", () => {
   it("flags 補款 listings (balance-due pages whose price is the remainder, not the sale price)", () => {
+    expect(isBalancePaymentListing("【補款】我的英雄學院 綠谷出久 X XFire")).toBe(true);
     expect(isBalancePaymentListing("【補款】海賊王 GK 蒐藏雕像 四檔魯夫 [UNO工作室]")).toBe(true);
     expect(isBalancePaymentListing("【補款專用】海外發貨")).toBe(true);
     expect(isBalancePaymentListing("【現貨】Hot Toys MMS624 蜘蛛人")).toBe(false);

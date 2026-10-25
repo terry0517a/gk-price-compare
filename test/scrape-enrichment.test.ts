@@ -8,7 +8,7 @@ import {
   setManualRating,
   type Listing,
 } from "../lib/db/client";
-import { enrichAndMatch } from "../lib/scrape-runner";
+import { enrichAndMatch, reviewStatusFor } from "../lib/scrape-runner";
 
 function listing(distributor: string, name: string): Listing {
   return {
@@ -63,5 +63,19 @@ describe("enrichAndMatch", () => {
     const after = await getListingById(db, row.id);
     expect(after?.contentRating).toBe("suggestive");
     expect(after?.ratingSource).toBe("manual");
+  });
+});
+
+describe("reviewStatusFor — 新商品該不該先隱藏", () => {
+  it("一般分級的新商品一律待審（人工看圖才放行）", () => {
+    expect(reviewStatusFor("general")).toBe("pending");
+  });
+
+  it("關鍵字判為性感系仍須人工確認——可能其實是全裸，會落在較寬鬆的閘門後", () => {
+    expect(reviewStatusFor("suggestive")).toBe("pending");
+  });
+
+  it("關鍵字判為 18+ 直接進最嚴格的專區，無低估風險", () => {
+    expect(reviewStatusFor("adult")).toBe("approved");
   });
 });
