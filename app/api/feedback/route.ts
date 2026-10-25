@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb, insertFeedback, type FeedbackCategory } from "@/lib/db/client";
+import { sendFeedbackNotification } from "@/lib/email";
 
 export const dynamic = "force-dynamic";
 
@@ -31,5 +32,7 @@ export async function POST(request: NextRequest) {
 
   const db = await getDb();
   await insertFeedback(db, message, contact || null, category);
+  // email 通知（未設定 Gmail 時自動略過；失敗不影響回報）
+  await sendFeedbackNotification(category, message, contact || null);
   return NextResponse.json({ ok: true });
 }
