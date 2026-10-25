@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import type { StockStatus, StoredListing } from "@/lib/db/client";
+import type { ListingSummary, StockStatus } from "@/lib/db/client";
 import { distributorLabel } from "@/lib/distributors";
 import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
 
@@ -13,7 +13,7 @@ export default function ListingsBrowser({
   initialQ = "",
   initialSeries = "",
 }: {
-  listings: StoredListing[];
+  listings: ListingSummary[];
   initialQ?: string;
   initialSeries?: string;
 }) {

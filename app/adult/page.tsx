@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getDb, getAllListings } from "@/lib/db/client";
+import { getDb, getListingsSummary } from "@/lib/db/client";
 import ListingsBrowser from "../listings-browser";
 import ContentGate from "../content-gate";
 import SiteHeader from "../site-header";
@@ -14,7 +14,7 @@ export const metadata = {
 
 export default async function AdultPage() {
   const db = await getDb();
-  const adultListings = (await getAllListings(db)).filter(
+  const adultListings = (await getListingsSummary(db)).filter(
     (l) => l.contentRating === "adult" && l.reviewStatus === "approved",
   );
 

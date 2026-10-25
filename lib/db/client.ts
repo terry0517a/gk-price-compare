@@ -201,6 +201,29 @@ export async function getAllListings(database: Client): Promise<StoredListing[]>
   return result.rows.map((row) => rowToListing(row as unknown as Record<string, unknown>));
 }
 
+// 列表頁專用：省略 description（單筆可達 600 字，整站列表會多傳數十 MB）
+export type ListingSummary = Omit<StoredListing, "description">;
+
+const SUMMARY_COLUMNS = `id, distributor, name, price, currency,
+  stock_status AS stockStatus, source_url AS sourceUrl, image_url AS imageUrl,
+  scraped_at AS scrapedAt, series, content_rating AS contentRating,
+  rating_source AS ratingSource, is_featured AS isFeatured,
+  variants_json AS variantsJson, review_status AS reviewStatus`;
+
+export async function getListingsSummary(database: Client): Promise<ListingSummary[]> {
+  const result = await database.execute(
+    `SELECT ${SUMMARY_COLUMNS} FROM listings ORDER BY scraped_at DESC`,
+  );
+  return result.rows.map((raw) => {
+    const row = raw as unknown as Record<string, unknown>;
+    const { description: _omitted, ...summary } = rowToListing({
+      ...row,
+      description: null,
+    });
+    return summary;
+  });
+}
+
 export async function getListingById(
   database: Client,
   id: number,
@@ -354,19 +377,39 @@ export interface ComparablePair {
 }
 
 export async function getComparablePairs(database: Client): Promise<ComparablePair[]> {
+  // 單一 JOIN 一次取齊兩邊商品：先前是每組各查 2 次，跨區往返各 ~110ms，
+  // 13 組就要 2.9 秒，是首頁最大的延遲來源
+  const prefixed = (alias: string, suffix: string) =>
+    SUMMARY_COLUMNS.split(",")
+      .map((col) => {
+        const trimmed = col.trim();
+        const [expr, , named] = trimmed.split(/\s+AS\s+/i).length > 1
+          ? [trimmed.split(/\s+AS\s+/i)[0], null, trimmed.split(/\s+AS\s+/i)[1]]
+          : [trimmed, null, trimmed];
+        return `${alias}.${expr} AS ${suffix}_${named}`;
+      })
+      .join(", ");
+
   const result = await database.execute(
-    `SELECT m.listing_id AS aId, m.matched_listing_id AS bId, m.score AS score
+    `SELECT m.score AS score, ${prefixed("a", "a")}, ${prefixed("b", "b")}
      FROM listing_matches m
+     JOIN listings a ON a.id = m.listing_id
+     JOIN listings b ON b.id = m.matched_listing_id
      WHERE m.listing_id < m.matched_listing_id
      ORDER BY m.score DESC`,
   );
-  const pairs: ComparablePair[] = [];
-  for (const row of result.rows) {
-    const a = await getListingById(database, Number(row.aId));
-    const b = await getListingById(database, Number(row.bId));
-    if (a && b) pairs.push({ a, b, score: Number(row.score) });
-  }
-  return pairs;
+
+  return result.rows.map((raw) => {
+    const row = raw as unknown as Record<string, unknown>;
+    const side = (prefix: string) => {
+      const picked: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(row)) {
+        if (key.startsWith(`${prefix}_`)) picked[key.slice(prefix.length + 1)] = value;
+      }
+      return rowToListing({ ...picked, description: null });
+    };
+    return { a: side("a"), b: side("b"), score: Number(row.score) };
+  });
 }
 
 // 價格快照：首次見到或價格/庫存變動時記一筆（走勢圖資料來源）
