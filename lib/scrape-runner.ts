@@ -2,6 +2,7 @@ import type { Client } from "@libsql/client";
 import * as kytoyscollection from "./scrapers/kytoyscollection";
 import * as toyer from "./scrapers/toyer";
 import * as toystation from "./scrapers/toystation";
+import * as uninhabitedisland from "./scrapers/uninhabitedisland";
 import type { ScrapedProduct } from "./scrapers/types";
 import {
   getDb,
@@ -55,6 +56,25 @@ const DISTRIBUTORS: Distributor[] = [
       return toyer.extractProductUrlsFromSitemap(xml, TOYER_SITEMAP_CAP);
     },
     parseProductPage: toyer.parseProductPage,
+  },
+  {
+    id: "uninhabitedisland",
+    listProductUrls: async () => {
+      // sitemap 是索引（27 份）且不照時間排；取最後兩份、依 slug 日期取最新一批
+      const index = await fetchHtml(
+        "https://theuninhabitedisland.com/sitemap_products.xml?page=1&limit=500",
+      );
+      const sheets = [...index.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]).slice(-2);
+      const urls: string[] = [];
+      for (const sheet of sheets) {
+        const xml = await fetchHtml(sheet);
+        for (const m of xml.matchAll(/<loc>([^<]*\/products\/[^<]+)<\/loc>/g)) {
+          urls.push(m[1]);
+        }
+      }
+      return uninhabitedisland.pickLatestByDateSlug(urls, 60);
+    },
+    parseProductPage: uninhabitedisland.parseProductPage,
   },
   {
     id: "toystation",

@@ -5,8 +5,12 @@ export interface DistributorInfo {
 
 export const DISTRIBUTOR_INFO: Record<string, DistributorInfo> = {
   kytoyscollection: {
-    label: "KY Toys",
+    label: "夢迴玩物",
     homepage: "https://kytoyscollection.easy.co",
+  },
+  uninhabitedisland: {
+    label: "無人島玩具",
+    homepage: "https://theuninhabitedisland.com",
   },
   toyer: {
     label: "玩具給庫",
