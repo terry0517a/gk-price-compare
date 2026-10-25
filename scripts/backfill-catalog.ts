@@ -1,7 +1,7 @@
 // 全目錄回填：一家一家把代理商的全部商品抓進資料庫（每晚一批，禮貌節流）。
 // 用法：npx tsx scripts/backfill-catalog.ts [--distributor=ID] [--batch=400]
 // 不指定 distributor 時自動選「還有未入庫商品」的第一家（順序固定，吃完換下一家）。
-import { getDb, getAllListings, upsertListing } from "../lib/db/client";
+import { getDb, getAllListings, upsertListing, upsertBackfillProgress } from "../lib/db/client";
 import { detectSeries, detectRating } from "../lib/matching";
 import { enrichAndMatch } from "../lib/scrape-runner";
 import * as kytoyscollection from "../lib/scrapers/kytoyscollection";
@@ -115,6 +115,7 @@ async function main() {
   const existing = new Set((await getAllListings(db)).map((l) => l.sourceUrl));
 
   const sources = distArg ? SOURCES.filter((s) => s.id === distArg) : SOURCES;
+  // 先把每一家的全站總數都記進進度表（/progress 頁即時顯示用），再挑本批目標
   let target: CatalogSource | null = null;
   let todo: string[] = [];
   for (const source of sources) {
@@ -124,11 +125,11 @@ async function main() {
     }
     const all = await source.allUrls();
     const fresh = all.filter((u) => !existing.has(u));
+    await upsertBackfillProgress(db, source.id, all.length);
     console.log(`${source.id}: 全站 ${all.length} 筆，未入庫 ${fresh.length} 筆`);
-    if (fresh.length > 0) {
+    if (!target && fresh.length > 0) {
       target = source;
       todo = fresh.slice(0, batch);
-      break;
     }
   }
 

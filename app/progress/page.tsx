@@ -1,0 +1,117 @@
+import { getDb, getAllListings, listBackfillProgress } from "@/lib/db/client";
+import { distributorLabel, DISTRIBUTOR_INFO } from "@/lib/distributors";
+import SiteHeader from "../site-header";
+import SiteFooter from "../site-footer";
+import AutoRefresh from "./auto-refresh";
+
+export const dynamic = "force-dynamic";
+
+export const metadata = { title: "資料回填進度｜GK Price Radar" };
+
+export default async function ProgressPage() {
+  const db = await getDb();
+  const all = await getAllListings(db);
+  const progress = await listBackfillProgress(db);
+
+  const ingestedBy = new Map<string, number>();
+  const pendingBy = new Map<string, number>();
+  for (const l of all) {
+    ingestedBy.set(l.distributor, (ingestedBy.get(l.distributor) ?? 0) + 1);
+    if (l.reviewStatus === "pending") {
+      pendingBy.set(l.distributor, (pendingBy.get(l.distributor) ?? 0) + 1);
+    }
+  }
+
+  const rows = Object.keys(DISTRIBUTOR_INFO).map((id) => {
+    const siteTotal = progress.find((p) => p.distributor === id)?.siteTotal ?? null;
+    const ingested = ingestedBy.get(id) ?? 0;
+    const pct = siteTotal && siteTotal > 0 ? Math.min(100, (ingested / siteTotal) * 100) : null;
+    return { id, siteTotal, ingested, pct, pending: pendingBy.get(id) ?? 0 };
+  });
+
+  const totalIngested = all.length;
+  const totalSite = rows.reduce((sum, r) => sum + (r.siteTotal ?? 0), 0);
+  const totalPending = all.filter((l) => l.reviewStatus === "pending").length;
+  const lastUpdate = progress.length
+    ? progress.map((p) => p.updatedAt).sort().at(-1)
+    : null;
+
+  return (
+    <main className="mx-auto max-w-3xl px-4 pb-12 pt-5 sm:px-6">
+      <AutoRefresh />
+      <SiteHeader />
+
+      <header className="pb-6 pt-10">
+        <p className="overline-label">Progress</p>
+        <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-50">
+          全目錄回填進度
+        </h1>
+        <p className="mt-2 text-sm text-slate-400">
+          每晚 01:30（台北）自動抓一批（約 400 件），一家完成換下一家。本頁每 60 秒自動更新。
+        </p>
+      </header>
+
+      {/* 總覽 */}
+      <div className="grid grid-cols-3 gap-2.5">
+        <div className="stat-card">
+          <p className="stat-value text-xl font-semibold text-slate-50">
+            {totalIngested.toLocaleString()}
+          </p>
+          <p className="text-[11px] text-slate-500">已入庫商品</p>
+        </div>
+        <div className="stat-card">
+          <p className="stat-value text-xl font-semibold text-slate-50">
+            {totalSite ? totalSite.toLocaleString() : "計算中"}
+          </p>
+          <p className="text-[11px] text-slate-500">四站總商品數</p>
+        </div>
+        <div className="stat-card">
+          <p className="stat-value text-xl font-semibold text-slate-50">{totalPending}</p>
+          <p className="text-[11px] text-slate-500">待人工審核</p>
+        </div>
+      </div>
+
+      {/* 各家進度條 */}
+      <div className="mt-6 space-y-4">
+        {rows.map((r) => (
+          <div key={r.id} className="glass rounded-xl p-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <p className="text-sm font-medium text-slate-200">{distributorLabel(r.id)}</p>
+              <p className="text-xs text-slate-400">
+                {r.ingested.toLocaleString()}
+                {r.siteTotal !== null && (
+                  <span className="text-slate-500"> / {r.siteTotal.toLocaleString()} 件</span>
+                )}
+                {r.pct !== null && (
+                  <span className="ml-2 font-semibold text-sky-400">{r.pct.toFixed(1)}%</span>
+                )}
+                {r.pending > 0 && (
+                  <span className="ml-2 text-amber-400/80">（{r.pending} 件待審）</span>
+                )}
+              </p>
+            </div>
+            <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-slate-400/10">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-sky-500 to-sky-400 transition-all duration-700"
+                style={{ width: `${r.pct ?? 0}%` }}
+              />
+            </div>
+            {r.siteTotal === null && (
+              <p className="mt-1.5 text-[11px] text-slate-500">
+                全站總數將於下次回填批次時統計
+              </p>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {lastUpdate && (
+        <p className="mt-4 text-[11px] text-slate-500">
+          全站總數最後統計：{new Date(lastUpdate).toLocaleString("zh-TW")}
+        </p>
+      )}
+
+      <SiteFooter />
+    </main>
+  );
+}

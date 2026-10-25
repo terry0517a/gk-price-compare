@@ -45,3 +45,9 @@ CREATE TABLE IF NOT EXISTS price_history (
 
 CREATE INDEX IF NOT EXISTS idx_price_history_listing
   ON price_history (listing_id);
+
+CREATE TABLE IF NOT EXISTS backfill_progress (
+  distributor TEXT PRIMARY KEY,
+  site_total INTEGER NOT NULL,
+  updated_at TEXT NOT NULL
+);
