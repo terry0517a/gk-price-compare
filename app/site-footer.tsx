@@ -55,12 +55,24 @@ export default function SiteFooter() {
 
         <div>
           <p className="overline-label">聯絡</p>
+          <ul className="mt-2 space-y-1.5 text-xs">
+            <li>
+              <Link href="/feedback" className="text-slate-400 hover:text-slate-200">
+                問題回報
+              </Link>
+              <span className="ml-1.5 text-slate-600">資料有誤、功能建議</span>
+            </li>
+            <li>
+              <Link
+                href="/feedback?type=partnership"
+                className="text-emerald-400 hover:text-emerald-300"
+              >
+                合作邀約
+              </Link>
+              <span className="ml-1.5 text-slate-600">代理商、工作室洽談</span>
+            </li>
+          </ul>
           <p className="mt-2 text-xs leading-relaxed text-slate-400">
-            發現問題或有建議？{" "}
-            <Link href="/feedback" className="text-sky-400 hover:text-sky-300">
-              填寫回報表單
-            </Link>
-            <br />
             或直接來信：
             <br />
             <a href={`mailto:${CONTACT_EMAIL}`} className="text-sky-400 hover:text-sky-300">

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import SiteHeader from "../site-header";
 import SiteFooter from "../site-footer";
 
@@ -43,6 +44,21 @@ export default function AboutPage() {
               gkcollectorwork@gmail.com
             </a>
             ，我們將於確認後<strong className="text-slate-200">立即移除</strong>相關內容。
+          </p>
+        </section>
+
+        <section className="rounded-xl border border-emerald-400/40 bg-emerald-400/5 p-5">
+          <h2 className="font-semibold text-emerald-300">代理商／工作室合作</h2>
+          <p className="mt-2 text-slate-400">
+            歡迎代理商、工作室洽談商品資訊收錄、資料校正或其他合作。請填寫{" "}
+            <Link href="/feedback?type=partnership" className="text-emerald-400 hover:text-emerald-300">
+              合作邀約表單
+            </Link>
+            （留下 Email，我們會直接回信），或來信{" "}
+            <a href="mailto:gkcollectorwork@gmail.com" className="text-emerald-400 hover:text-emerald-300">
+              gkcollectorwork@gmail.com
+            </a>
+            。
           </p>
         </section>
 

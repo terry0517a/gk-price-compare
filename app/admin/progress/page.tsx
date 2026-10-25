@@ -4,6 +4,7 @@ import Link from "next/link";
 import SiteHeader from "../../site-header";
 import SiteFooter from "../../site-footer";
 import AutoRefresh from "./auto-refresh";
+import AdminNav from "../admin-nav";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +53,7 @@ export default async function ProgressPage() {
         <p className="mt-2 text-sm text-slate-400">
           每晚 01:30（台北）自動抓一批（約 400 件），一家完成換下一家。本頁每 60 秒自動更新。
         </p>
+        <AdminNav current="/admin/progress" />
       </header>
 
       {/* 總覽 */}

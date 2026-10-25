@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getDb, listFeedback } from "@/lib/db/client";
 import SiteHeader from "../../site-header";
 import SiteFooter from "../../site-footer";
+import AdminNav from "../admin-nav";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,7 @@ export default async function AdminFeedbackPage() {
         </p>
         <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-50">回報信箱</h1>
         <p className="mt-2 text-sm text-slate-400">共 {entries.length} 則（新到舊）。</p>
+        <AdminNav current="/admin/feedback" />
       </header>
 
       {entries.length === 0 ? (

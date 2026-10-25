@@ -6,6 +6,7 @@ import { extractStudio, studioKey } from "@/lib/studio";
 import SiteHeader from "../../site-header";
 import SiteFooter from "../../site-footer";
 import ReviewQueue, { type StudioGroup } from "./review-queue";
+import AdminNav from "../admin-nav";
 
 export const dynamic = "force-dynamic";
 
@@ -71,6 +72,7 @@ export default async function ReviewPage() {
           依工作室分組（同工作室風格一致，看樣本就能整組處理）。
           正常商品按「上架」，門面級按「上架＋精選」，擦邊按「性感系」，裸露按「18+」。
         </p>
+        <AdminNav current="/admin/review" />
       </header>
 
       <ReviewQueue groups={groups} />

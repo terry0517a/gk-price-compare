@@ -34,7 +34,7 @@ export default function SiteHeader() {
 
       <nav className="ml-auto flex shrink-0 items-center gap-4 text-xs sm:ml-0">
         <Link href="/feedback" className="text-slate-400 transition hover:text-slate-200">
-          回報
+          聯絡
         </Link>
         <Link href="/spicy" className="text-slate-400 transition hover:text-slate-200">
           性感系

@@ -2,20 +2,28 @@ import SiteHeader from "../site-header";
 import SiteFooter from "../site-footer";
 import FeedbackForm from "./feedback-form";
 
-export const metadata = { title: "問題回報｜GK Price Radar" };
+export const metadata = { title: "聯絡我們｜GK Price Radar" };
 
-export default function FeedbackPage() {
+interface PageProps {
+  searchParams: Promise<{ type?: string }>;
+}
+
+export default async function FeedbackPage({ searchParams }: PageProps) {
+  const { type } = await searchParams;
+  const initialCategory = type === "partnership" ? "partnership" : "issue";
   return (
     <main className="mx-auto max-w-2xl px-4 pb-12 pt-5 sm:px-6">
       <SiteHeader />
 
       <header className="pb-6 pt-10">
-        <p className="overline-label">Feedback</p>
+        <p className="overline-label">Contact</p>
         <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-50">
-          問題回報與建議
+          {initialCategory === "partnership" ? "合作邀約" : "聯絡我們"}
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-slate-400">
-          發現價格不對、商品分類錯誤、想要新功能或新代理商，都歡迎告訴我們。
+          {initialCategory === "partnership"
+            ? "代理商、工作室或其他合作提案，請留下 Email，我們會直接回信給你。"
+            : "發現價格不對、商品分類錯誤、想要新功能或新代理商，都歡迎告訴我們。"}
           也可以直接來信{" "}
           <a
             href="mailto:gkcollectorwork@gmail.com"
@@ -27,7 +35,7 @@ export default function FeedbackPage() {
         </p>
       </header>
 
-      <FeedbackForm />
+      <FeedbackForm initialCategory={initialCategory} />
 
       <SiteFooter />
     </main>
