@@ -54,10 +54,18 @@ async function easystoreAllUrls(origin: string): Promise<string[]> {
   return [...new Set(urls)];
 }
 
-// Shopline 系（玩驛）：sitemap.xml 直接列商品
+// Shopline 系（玩驛）：sitemap.xml 是索引，指向多份 sitemap_products.xml?page=N
 async function shoplineAllUrls(origin: string): Promise<string[]> {
-  const xml = await get(`${origin}/sitemap.xml`);
-  const urls = [...xml.matchAll(/<loc>([^<]*\/products\/[^<]+)<\/loc>/g)].map((m) => m[1]);
+  const index = await get(`${origin}/sitemap.xml`);
+  const sheets = [...index.matchAll(/<loc>([^<]+sitemap_products[^<]+)<\/loc>/g)].map((m) =>
+    m[1].replace(/&amp;/g, "&"),
+  );
+  const urls: string[] = [];
+  for (const sheet of sheets) {
+    const xml = await get(sheet);
+    for (const m of xml.matchAll(/<loc>([^<]*\/products\/[^<]+)<\/loc>/g)) urls.push(m[1]);
+    await sleep(300);
+  }
   return [...new Set(urls)];
 }
 
