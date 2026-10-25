@@ -31,16 +31,21 @@ export default function FeedbackForm({
   }
 
   if (status === "done") {
+    const wasPartnership = category === "partnership";
     return (
       <div className="glass rounded-xl p-8 text-center">
-        <p className="text-sm font-medium text-emerald-400">已收到你的回報，謝謝！</p>
-        <p className="mt-2 text-sm text-slate-400">我們會盡快處理。</p>
+        <p className="text-sm font-medium text-emerald-400">
+          {wasPartnership ? "已收到你的合作邀約，謝謝！" : "已收到你的回報，謝謝！"}
+        </p>
+        <p className="mt-2 text-sm text-slate-400">
+          {wasPartnership ? "我們會盡快回信到你留的 Email。" : "我們會盡快處理。"}
+        </p>
         <button
           type="button"
           onClick={() => setStatus("idle")}
           className="mt-5 text-sm text-sky-400 hover:text-sky-300"
         >
-          再回報一則
+          再送出一則
         </button>
       </div>
     );
@@ -86,7 +91,11 @@ export default function FeedbackForm({
         onChange={(e) => setMessage(e.target.value)}
         rows={5}
         maxLength={2000}
-        placeholder="例如：某件商品價格不對、希望新增某家代理商、介面哪裡不好用…"
+        placeholder={
+          isPartnership
+            ? "例如：我們是○○工作室／代理商，希望洽談商品資訊收錄、資料校正或其他合作…"
+            : "例如：某件商品價格不對、希望新增某家代理商、介面哪裡不好用…"
+        }
         className="glass mt-2 w-full resize-y rounded-lg px-3.5 py-3 text-base text-slate-100 placeholder-slate-500 outline-none focus:border-sky-400/50 sm:text-sm"
       />
 
@@ -120,7 +129,7 @@ export default function FeedbackForm({
         }
         className="mt-5 w-full rounded-lg bg-sky-500 px-6 py-3 text-sm font-medium text-white transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
       >
-        {status === "sending" ? "送出中…" : "送出回報"}
+        {status === "sending" ? "送出中…" : isPartnership ? "送出合作邀約" : "送出回報"}
       </button>
     </div>
   );
