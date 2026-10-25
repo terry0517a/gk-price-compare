@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { buildFeedbackEmail, isEmailConfigured } from "../lib/email";
+import { buildFeedbackEmail, isEmailConfigured, pickProvider } from "../lib/email";
 
 const ORIGINAL_ENV = { ...process.env };
 
 beforeEach(() => {
+  delete process.env.BREVO_API_KEY;
   delete process.env.RESEND_API_KEY;
   delete process.env.GMAIL_USER;
   delete process.env.GMAIL_APP_PASSWORD;
@@ -18,6 +19,11 @@ describe("isEmailConfigured", () => {
     expect(isEmailConfigured()).toBe(false);
   });
 
+  it("is true with a Brevo key (own verified sender, any recipient)", () => {
+    process.env.BREVO_API_KEY = "xkeysib-test";
+    expect(isEmailConfigured()).toBe(true);
+  });
+
   it("is true with a Resend key (HTTPS, works on Render free tier)", () => {
     process.env.RESEND_API_KEY = "re_test";
     expect(isEmailConfigured()).toBe(true);
@@ -27,6 +33,22 @@ describe("isEmailConfigured", () => {
     process.env.GMAIL_USER = "a@b.com";
     process.env.GMAIL_APP_PASSWORD = "abcd efgh ijkl mnop";
     expect(isEmailConfigured()).toBe(true);
+  });
+});
+
+describe("pickProvider", () => {
+  it("prefers Brevo, then Resend, then Gmail SMTP", () => {
+    process.env.GMAIL_USER = "a@b.com";
+    process.env.GMAIL_APP_PASSWORD = "pw";
+    expect(pickProvider()).toBe("gmail");
+    process.env.RESEND_API_KEY = "re_x";
+    expect(pickProvider()).toBe("resend");
+    process.env.BREVO_API_KEY = "xkeysib-x";
+    expect(pickProvider()).toBe("brevo");
+  });
+
+  it("is none when nothing is configured", () => {
+    expect(pickProvider()).toBe("none");
   });
 });
 

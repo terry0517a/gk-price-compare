@@ -18,12 +18,24 @@ export function notifyTo(): string {
   return process.env.NOTIFY_EMAIL?.trim() || "gkcollectorwork@gmail.com";
 }
 
+export type EmailProvider = "brevo" | "resend" | "gmail" | "none";
+
+// 優先序：Brevo（可用自己的信箱當寄件人、收件人不限）→ Resend（公用寄件人，
+// 免費版只能寄給帳號本人）→ Gmail SMTP（Render 免費方案會被封鎖）
+export function pickProvider(): EmailProvider {
+  if (process.env.BREVO_API_KEY?.trim()) return "brevo";
+  if (process.env.RESEND_API_KEY?.trim()) return "resend";
+  if (process.env.GMAIL_USER?.trim() && process.env.GMAIL_APP_PASSWORD?.trim()) return "gmail";
+  return "none";
+}
+
 export function isEmailConfigured(): boolean {
-  const hasResend = Boolean(process.env.RESEND_API_KEY?.trim());
-  const hasGmail = Boolean(
-    process.env.GMAIL_USER?.trim() && process.env.GMAIL_APP_PASSWORD?.trim(),
-  );
-  return hasResend || hasGmail;
+  return pickProvider() !== "none";
+}
+
+// 寄件人：Brevo 需要你在後台驗證過的信箱（免費驗證一個）
+export function senderEmail(): string {
+  return process.env.SENDER_EMAIL?.trim() || notifyTo();
 }
 
 export function buildFeedbackEmail(
@@ -57,7 +69,33 @@ export function buildFeedbackEmail(
   return { subject, text: lines.join("\n") };
 }
 
-// Resend：HTTPS API，不受 SMTP 封鎖影響（線上主要管道）
+// Brevo：HTTPS API，寄件人用你自己驗證過的信箱，收件人不限（最符合需求）
+async function sendViaBrevo(
+  apiKey: string,
+  subject: string,
+  text: string,
+): Promise<void> {
+  const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: {
+      "api-key": apiKey,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({
+      sender: { name: "GK Price Radar", email: senderEmail() },
+      to: [{ email: notifyTo() }],
+      subject,
+      textContent: text,
+    }),
+    signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+  });
+  if (!res.ok) {
+    throw new Error(`Brevo ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  }
+}
+
+// Resend：HTTPS API，不受 SMTP 封鎖影響（公用寄件人有收件人限制）
 async function sendViaResend(
   apiKey: string,
   subject: string,
@@ -111,12 +149,8 @@ export async function sendFeedbackNotification(
   message: string,
   contact: string | null,
 ): Promise<void> {
-  const resendKey = process.env.RESEND_API_KEY?.trim();
-  const gmailUser = process.env.GMAIL_USER?.trim();
-  // 應用程式密碼常被貼成含空白
-  const gmailPass = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, "");
-
-  if (!resendKey && !(gmailUser && gmailPass)) return;
+  const provider = pickProvider();
+  if (provider === "none") return;
 
   const { subject, text } = buildFeedbackEmail(category, message, contact);
 
@@ -126,9 +160,18 @@ export async function sendFeedbackNotification(
   );
 
   try {
-    const send = resendKey
-      ? sendViaResend(resendKey, subject, text)
-      : sendViaGmail(gmailUser!, gmailPass!, subject, text);
+    const send =
+      provider === "brevo"
+        ? sendViaBrevo(process.env.BREVO_API_KEY!.trim(), subject, text)
+        : provider === "resend"
+          ? sendViaResend(process.env.RESEND_API_KEY!.trim(), subject, text)
+          : sendViaGmail(
+              process.env.GMAIL_USER!.trim(),
+              // 應用程式密碼常被貼成含空白
+              process.env.GMAIL_APP_PASSWORD!.replace(/\s+/g, ""),
+              subject,
+              text,
+            );
     await Promise.race([send, timeout]);
   } catch (err) {
     console.error("feedback email failed:", err instanceof Error ? err.message : err);
