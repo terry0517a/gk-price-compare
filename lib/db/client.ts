@@ -67,6 +67,13 @@ async function migrate(client: Client): Promise<void> {
   if (!columns.has("variants_json")) {
     await client.execute("ALTER TABLE listings ADD COLUMN variants_json TEXT");
   }
+  const fb = await client.execute("PRAGMA table_info(feedback)");
+  const fbCols = new Set(fb.rows.map((row) => String(row.name)));
+  if (fbCols.size > 0 && !fbCols.has("category")) {
+    await client.execute(
+      "ALTER TABLE feedback ADD COLUMN category TEXT NOT NULL DEFAULT 'issue'",
+    );
+  }
   if (!columns.has("review_status")) {
     // 既有商品都已人工看圖過 → approved
     await client.execute(
@@ -302,10 +309,14 @@ export async function replaceAllMatches(
   await database.batch(statements, "write");
 }
 
+// 回報分類：issue＝問題回報、partnership＝合作邀約（兩種在後台以不同格式顯示）
+export type FeedbackCategory = "issue" | "partnership";
+
 export interface FeedbackEntry {
   id: number;
   message: string;
   contact: string | null;
+  category: FeedbackCategory;
   createdAt: string;
 }
 
@@ -313,22 +324,24 @@ export async function insertFeedback(
   database: Client,
   message: string,
   contact: string | null,
+  category: FeedbackCategory = "issue",
 ): Promise<void> {
   await database.execute({
-    sql: `INSERT INTO feedback (message, contact, created_at)
-          VALUES (:message, :contact, :createdAt)`,
-    args: { message, contact, createdAt: new Date().toISOString() },
+    sql: `INSERT INTO feedback (message, contact, category, created_at)
+          VALUES (:message, :contact, :category, :createdAt)`,
+    args: { message, contact, category, createdAt: new Date().toISOString() },
   });
 }
 
 export async function listFeedback(database: Client): Promise<FeedbackEntry[]> {
   const result = await database.execute(
-    "SELECT id, message, contact, created_at AS createdAt FROM feedback ORDER BY id DESC",
+    "SELECT id, message, contact, category, created_at AS createdAt FROM feedback ORDER BY id DESC",
   );
   return result.rows.map((row) => ({
     id: Number(row.id),
     message: String(row.message),
     contact: row.contact === null ? null : String(row.contact),
+    category: row.category === "partnership" ? "partnership" : "issue",
     createdAt: String(row.createdAt),
   }));
 }

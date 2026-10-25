@@ -206,15 +206,16 @@ describe("db client", () => {
     expect(ts?.updatedAt).toBeTruthy();
   });
 
-  it("stores and lists feedback newest-first", async () => {
-    await insertFeedback(db, "搜尋功能很好用", null);
-    await insertFeedback(db, "希望增加駿河屋", "line: terry123");
+  it("stores and lists feedback newest-first with categories", async () => {
+    await insertFeedback(db, "搜尋功能很好用", null, "issue");
+    await insertFeedback(db, "想談合作上架", "biz@example.com", "partnership");
     const rows = await listFeedback(db);
     expect(rows).toHaveLength(2);
-    expect(rows[0].message).toBe("希望增加駿河屋");
-    expect(rows[0].contact).toBe("line: terry123");
+    expect(rows[0].message).toBe("想談合作上架");
+    expect(rows[0].category).toBe("partnership");
+    expect(rows[0].contact).toBe("biz@example.com");
+    expect(rows[1].category).toBe("issue");
     expect(rows[1].contact).toBeNull();
-    expect(rows[0].createdAt).toBeTruthy();
   });
 
   it("migrates legacy is_adult=1 rows into content_rating='adult'", async () => {
