@@ -1,7 +1,7 @@
 import Link from "next/link";
 import {
   getDb,
-  getListingsSummary,
+  getVisibleListings,
   getComparablePairs,
   type ListingSummary,
 } from "@/lib/db/client";
@@ -66,16 +66,13 @@ interface PageProps {
 export default async function HomePage({ searchParams }: PageProps) {
   const { q = "", series: seriesParam = "" } = await searchParams;
   const db = await getDb();
-  const all = await getListingsSummary(db);
-  // 首頁只顯示一般分級；性感系與 18+ 各自有專區
-  const visible = all
-    .filter((l) => l.contentRating === "general" && l.reviewStatus === "approved")
-    .sort(
-      (a, b) =>
-        Number(b.isFeatured) - Number(a.isFeatured) ||
-        seriesRank(a.series) - seriesRank(b.series) ||
-        b.price - a.price,
-    );
+  // 首頁只顯示「已審核的一般分級」——在 SQL 就篩掉，不把整張表載進記憶體
+  const visible = (await getVisibleListings(db, "general")).sort(
+    (a, b) =>
+      Number(b.isFeatured) - Number(a.isFeatured) ||
+      seriesRank(a.series) - seriesRank(b.series) ||
+      b.price - a.price,
+  );
 
   const searching = q.trim() !== "" || seriesParam !== "";
 

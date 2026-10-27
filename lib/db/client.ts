@@ -224,6 +224,25 @@ export async function getListingsSummary(database: Client): Promise<ListingSumma
   });
 }
 
+// 公開頁面專用：直接在 SQL 篩掉待審與其他分級，
+// 避免把整張表載進記憶體再過濾（全量回填後會有數萬列）
+export async function getVisibleListings(
+  database: Client,
+  contentRating: ContentRating,
+): Promise<ListingSummary[]> {
+  const result = await database.execute({
+    sql: `SELECT ${SUMMARY_COLUMNS} FROM listings
+          WHERE review_status = 'approved' AND content_rating = :contentRating
+          ORDER BY scraped_at DESC`,
+    args: { contentRating },
+  });
+  return result.rows.map((raw) => {
+    const row = raw as unknown as Record<string, unknown>;
+    const { description: _omitted, ...summary } = rowToListing({ ...row, description: null });
+    return summary;
+  });
+}
+
 export async function getListingById(
   database: Client,
   id: number,
