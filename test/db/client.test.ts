@@ -16,6 +16,8 @@ import {
   getComparablePairs,
   getListingsSummary,
   getVisibleListings,
+  getPendingForReview,
+  applyReviewBatch,
   recordPriceSnapshots,
   getPriceHistory,
   setReviewStatus,
@@ -238,6 +240,45 @@ describe("db client", () => {
     expect(general.map((l) => l.name)).toEqual(["上架一般品"]);
     const adult = await getVisibleListings(db, "adult");
     expect(adult.map((l) => l.name)).toEqual(["成人品"]);
+  });
+
+  it("getPendingForReview returns only reviewable pending rows in the lightest shape", async () => {
+    const img = "https://img.example.com/a.jpg";
+    await upsertListing(db, makeListing({ name: "已上架", sourceUrl: "https://e.com/a", imageUrl: img }));
+    await upsertListing(
+      db,
+      makeListing({ name: "待審A", sourceUrl: "https://e.com/b", reviewStatus: "pending", imageUrl: img }),
+    );
+    await upsertListing(
+      db,
+      makeListing({ name: "待審B", sourceUrl: "https://e.com/c", reviewStatus: "pending", imageUrl: img }),
+    );
+    // 無圖商品無法看圖判斷，不該進佇列
+    await upsertListing(
+      db,
+      makeListing({ name: "無圖待審", sourceUrl: "https://e.com/d", reviewStatus: "pending" }),
+    );
+    const rows = await getPendingForReview(db);
+    expect(rows.map((r) => r.name).sort()).toEqual(["待審A", "待審B"]);
+    expect("description" in rows[0]).toBe(false);
+  });
+
+  it("applyReviewBatch updates many rows in one statement", async () => {
+    const img2 = "https://img.example.com/b.jpg";
+    await upsertListing(db, makeListing({ sourceUrl: "https://e.com/x", reviewStatus: "pending", imageUrl: img2 }));
+    await upsertListing(db, makeListing({ sourceUrl: "https://e.com/y", reviewStatus: "pending", imageUrl: img2 }));
+    const ids = (await getPendingForReview(db)).map((r) => r.id);
+
+    await applyReviewBatch(db, ids, "approve");
+    expect(await getPendingForReview(db)).toHaveLength(0);
+
+    await applyReviewBatch(db, ids, "adult");
+    const all = await getAllListings(db);
+    for (const id of ids) {
+      const row = all.find((l) => l.id === id)!;
+      expect(row.contentRating).toBe("adult");
+      expect(row.ratingSource).toBe("manual");
+    }
   });
 
   it("stores and lists feedback newest-first with categories", async () => {
