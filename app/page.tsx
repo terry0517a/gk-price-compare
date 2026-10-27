@@ -87,14 +87,10 @@ export default async function HomePage({ searchParams }: PageProps) {
   const newest = [...visible]
     .sort((a, b) => new Date(b.scrapedAt).getTime() - new Date(a.scrapedAt).getTime())
     .slice(0, 12);
-  const pairs = (await getComparablePairs(db)).filter(
-    (p) =>
-      p.a.contentRating === "general" &&
-      p.b.contentRating === "general" &&
-      p.a.reviewStatus === "approved" &&
-      p.b.reviewStatus === "approved" &&
-      // 價差超過 3 倍多半是「訂金 vs 全額」（toyer 是訂金制）或版本不對等，比了會誤導
-      Math.max(p.a.price, p.b.price) <= Math.min(p.a.price, p.b.price) * 3,
+  // 公開比價：SQL 已限定「已審核的一般分級」並取分數最高的若干組。
+  // 價差超過 3 倍多半是「訂金 vs 全額」（toyer 是訂金制）或版本不對等，比了會誤導
+  const pairs = (await getComparablePairs(db, 12)).filter(
+    (p) => Math.max(p.a.price, p.b.price) <= Math.min(p.a.price, p.b.price) * 3,
   );
 
   const lastUpdated = visible.length

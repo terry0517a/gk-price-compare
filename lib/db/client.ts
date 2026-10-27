@@ -395,7 +395,10 @@ export interface ComparablePair {
   score: number;
 }
 
-export async function getComparablePairs(database: Client): Promise<ComparablePair[]> {
+export async function getComparablePairs(
+  database: Client,
+  limit = 24,
+): Promise<ComparablePair[]> {
   // 單一 JOIN 一次取齊兩邊商品：先前是每組各查 2 次，跨區往返各 ~110ms，
   // 13 組就要 2.9 秒，是首頁最大的延遲來源
   const prefixed = (alias: string, suffix: string) =>
@@ -415,7 +418,10 @@ export async function getComparablePairs(database: Client): Promise<ComparablePa
      JOIN listings a ON a.id = m.listing_id
      JOIN listings b ON b.id = m.matched_listing_id
      WHERE m.listing_id < m.matched_listing_id
-     ORDER BY m.score DESC`,
+       AND a.review_status = 'approved' AND b.review_status = 'approved'
+       AND a.content_rating = 'general' AND b.content_rating = 'general'
+     ORDER BY m.score DESC
+     LIMIT ${Math.max(1, Math.floor(limit))}`,
   );
 
   return result.rows.map((raw) => {
