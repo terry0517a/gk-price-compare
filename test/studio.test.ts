@@ -54,6 +54,11 @@ describe("extractStudio", () => {
     expect(extractStudio("【預購】（現貨）喵喵島 龍貓")).toBe("喵喵島");
   });
 
+  it("stops the leading studio name at a title bracket", () => {
+    expect(extractStudio("【框畫預購】巴洛克《禮服露西》賽博朋克邊緣行者裝飾畫冰箱貼")).toBe("巴洛克");
+    expect(extractStudio("【預購】星空《一起去月球》露西大衛馬丁內斯裝飾畫")).toBe("星空");
+  });
+
   it("does not mistake a series name for a studio", () => {
     expect(extractStudio("【預購】海賊王 四檔魯夫")).toBeNull();
     expect(extractStudio("【現貨秒發】火影忍者 宇智波鼬 雕像")).toBeNull();
