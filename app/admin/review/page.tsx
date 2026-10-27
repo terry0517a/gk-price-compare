@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getDb, getAllListings } from "@/lib/db/client";
+import { getDb, getPendingForReview } from "@/lib/db/client";
 import { distributorLabel } from "@/lib/distributors";
 import { isBalancePaymentListing } from "@/lib/scrapers/types";
 import { extractStudio, studioKey } from "@/lib/studio";
@@ -18,17 +18,11 @@ const SAMPLES_PER_GROUP = 6;
 
 export default async function ReviewPage() {
   const db = await getDb();
-  const all = await getAllListings(db);
-
-  // 補款賣場與無圖商品屬「永久隱藏」性質，不進審核佇列（避免誤放行）
-  const pending = all
-    .filter(
-      (l) =>
-        l.reviewStatus === "pending" &&
-        l.imageUrl !== null &&
-        !isBalancePaymentListing(l.name),
-    )
-    .sort((a, b) => a.id - b.id);
+  // 只取待審且有圖的精簡資料（整張表已破千列，不能全載）
+  // 補款賣場屬「永久隱藏」性質，不進審核佇列（避免誤放行）
+  const pending = (await getPendingForReview(db)).filter(
+    (l) => !isBalancePaymentListing(l.name),
+  );
 
   // 依工作室分組：同工作室風格一致，看一組樣本就能決定整組
   const byStudio = new Map<string, { studio: string | null; items: typeof pending }>();

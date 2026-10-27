@@ -243,6 +243,68 @@ export async function getVisibleListings(
   });
 }
 
+// 審核佇列專用：只取待審列、只取畫面需要的欄位。
+// 後台原本載入整張表（含描述）才過濾，資料破千後每次操作都要等好幾秒。
+export interface PendingReviewItem {
+  id: number;
+  name: string;
+  distributor: string;
+  price: number;
+  imageUrl: string | null;
+  contentRating: ContentRating;
+}
+
+export async function getPendingForReview(
+  database: Client,
+  limit = 2000,
+): Promise<PendingReviewItem[]> {
+  const result = await database.execute({
+    sql: `SELECT id, name, distributor, price, image_url AS imageUrl,
+                 content_rating AS contentRating
+          FROM listings
+          WHERE review_status = 'pending' AND image_url IS NOT NULL
+          ORDER BY id
+          LIMIT :limit`,
+    args: { limit },
+  });
+  return result.rows.map((raw) => {
+    const row = raw as unknown as Record<string, unknown>;
+    return {
+      id: Number(row.id),
+      name: String(row.name),
+      distributor: String(row.distributor),
+      price: Number(row.price),
+      imageUrl: row.imageUrl === null ? null : String(row.imageUrl),
+      contentRating: (row.contentRating as ContentRating) ?? "general",
+    };
+  });
+}
+
+export type ReviewAction = "approve" | "suggestive" | "adult" | "hide" | "feature" | "unfeature";
+
+// 一次更新多列：整組操作原本逐列送出，跨區往返各 ~110ms，19 件就要 2 秒
+export async function applyReviewBatch(
+  database: Client,
+  ids: number[],
+  action: ReviewAction,
+): Promise<number> {
+  if (ids.length === 0) return 0;
+  const placeholders = ids.map(() => "?").join(", ");
+  const sqlByAction: Record<ReviewAction, string> = {
+    approve: `UPDATE listings SET review_status = 'approved' WHERE id IN (${placeholders})`,
+    hide: `UPDATE listings SET review_status = 'pending' WHERE id IN (${placeholders})`,
+    suggestive: `UPDATE listings SET content_rating = 'suggestive', rating_source = 'manual',
+                 review_status = 'approved' WHERE id IN (${placeholders})`,
+    adult: `UPDATE listings SET content_rating = 'adult', rating_source = 'manual',
+            review_status = 'approved' WHERE id IN (${placeholders})`,
+    feature: `UPDATE listings SET is_featured = 1, review_status = 'approved'
+              WHERE id IN (${placeholders})`,
+    unfeature: `UPDATE listings SET is_featured = 0 WHERE id IN (${placeholders})`,
+  };
+  const result = await database.execute({ sql: sqlByAction[action], args: ids });
+  return Number(result.rowsAffected ?? 0);
+}
+
 export async function getListingById(
   database: Client,
   id: number,

@@ -94,7 +94,7 @@ export default function ReviewQueue({ groups }: { groups: StudioGroup[] }) {
                     onClick={() => act({ studio: group.studio! }, "approve")}
                     className="rounded-lg bg-sky-500/90 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-400 disabled:opacity-40"
                   >
-                    整組上架（{group.pendingInStudio}）
+                    {busy === groupKey ? "處理中…" : `整組上架（${group.pendingInStudio}）`}
                   </button>
                   <button
                     type="button"
@@ -102,7 +102,7 @@ export default function ReviewQueue({ groups }: { groups: StudioGroup[] }) {
                     onClick={() => act({ studio: group.studio! }, "adult")}
                     className="glass glass-hover rounded-lg px-3 py-1.5 text-xs text-slate-300 disabled:opacity-40"
                   >
-                    整組 18+
+                    {busy === groupKey ? "…" : "整組 18+"}
                   </button>
                 </div>
               )}
@@ -142,7 +142,7 @@ export default function ReviewQueue({ groups }: { groups: StudioGroup[] }) {
                           onClick={() => act({ id: item.id }, action)}
                           className={`rounded-lg px-2 py-1.5 text-[11px] font-medium transition disabled:opacity-40 ${cls}`}
                         >
-                          {label}
+                          {busy === String(item.id) ? "…" : label}
                         </button>
                       ))}
                     </div>
