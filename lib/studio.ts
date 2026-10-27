@@ -45,7 +45,8 @@ export function extractStudio(name: string): string | null {
   if (xForm) return clean(xForm[1]);
 
   // 開頭字詞：作品名不算工作室（「海賊王 四檔魯夫」的海賊王不是工作室）
-  const tokens = body.split(/\s+/).filter(Boolean);
+  // 工作室名後面可能直接接書名號（巴洛克《禮服露西》），需一併斷開
+  const tokens = body.split(/[\s《》『』「」【】]+/).filter(Boolean);
   const first = tokens[0];
   if (!first || first.length < 2 || first.length > 20) return null;
   if (detectSeries(first) || NOT_STUDIO.has(first)) return null;

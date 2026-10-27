@@ -44,6 +44,27 @@ const SERIES_ALIASES: [string, string[]][] = [
   ["銀魂", ["銀魂", "伊麗莎白"]],
   ["Fate", ["fate", "殺生院", "saber"]],
   ["原神", ["原神", "八重神子", "妮露", "雷電將軍"]],
+  ["魔物獵人", ["魔物獵人", "monster hunter", "怨虎龍", "鎖刃龍"]],
+  ["絕區零", ["絕區零", "zenless"]],
+  ["崩壞星穹鐵道", ["崩壞星穹鐵道", "星穹鐵道", "崩壞"]],
+  ["碧藍航線", ["碧藍航線", "azur lane"]],
+  ["碧藍檔案", ["碧藍檔案", "蔚藍檔案", "blue archive"]],
+  ["死神", ["死神", "bleach", "井上織姬", "黑崎一護"]],
+  ["我的英雄學院", ["我的英雄學院", "綠谷出久", "爆豪勝己"]],
+  ["鬼滅之刃", ["鬼滅之刃", "demon slayer", "炭治郎", "彌豆子"]],
+  ["我推的孩子", ["我推的孩子", "星野愛"]],
+  ["Re:從零開始", ["從零開始的異世界", "雷姆", "拉姆", "愛蜜莉雅"]],
+  ["偶像大師", ["偶像大師", "idolmaster", "樋口圓香"]],
+  ["零之使魔", ["零之使魔", "露易絲"]],
+  ["膽大黨", ["膽大黨", "dandadan"]],
+  ["蠟筆小新", ["蠟筆小新", "小新"]],
+  ["鳴潮", ["鳴潮", "wuthering"]],
+  ["凡人修仙傳", ["凡人修仙傳", "凡人動畫", "韓立"]],
+  ["刃牙", ["刃牙", "範馬勇次郎", "范馬勇次郎"]],
+  ["超人力霸王", ["超人力霸王", "奧特曼", "奧特小q"]],
+  ["賽博朋克", ["賽博朋克", "邊緣行者", "cyberpunk"]],
+  ["名偵探柯南", ["名偵探柯南", "工藤新一"]],
+  ["咒術迴戰", ["咒術迴戰", "五條悟", "咒術師", "兩面宿儺", "両面宿儺"]],
 ];
 
 export type ContentRating = "general" | "suggestive" | "adult";
@@ -169,6 +190,18 @@ function isScaleToken(token: string): boolean {
   return /^\d+\/\d+$/.test(token);
 }
 
+// 作品名與代表角色的字詞：無論在語料中多罕見，都不能證明「這兩件是同一款」
+// （魔物獵人的怨虎龍 vs 鎖刃龍、安妮亞的舞獅版 vs 泳圈版）
+const SERIES_TOKENS: Set<string> = (() => {
+  const set = new Set<string>();
+  for (const [canonical, aliases] of SERIES_ALIASES) {
+    for (const term of [canonical, ...aliases]) {
+      for (const token of extractTokens(term)) set.add(token);
+    }
+  }
+  return set;
+})();
+
 export function computeMatches(listings: MatchInput[]): MatchPair[] {
   const tokenized = listings.map((l) => {
     const tokens = extractTokens(l.name);
@@ -223,6 +256,7 @@ export function computeMatches(listings: MatchInput[]): MatchPair[] {
         // 「商品證據」＝罕見、非比例、非工作室名的詞
         const isEvidence = (token: string, side: typeof a) =>
           !isScaleToken(token) &&
+          !SERIES_TOKENS.has(token) &&
           !side.studioTokens.has(token) &&
           (docFreq.get(token) ?? 0) <= commonCutoff;
 

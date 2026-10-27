@@ -101,6 +101,31 @@ describe("similarity", () => {
   });
 });
 
+describe("computeMatches — 作品名永不構成同款證據", () => {
+  const corpus = [
+    { id: 1, distributor: "toystation", name: "【補款】魔物獵人 GK 蒐藏雕像 共鳴系列010 怨虎龍 [S6工作室]" },
+    { id: 2, distributor: "kytoyscollection", name: "【GK預購】S6 鎖刃龍 魔物獵人" },
+    { id: 3, distributor: "kytoyscollection", name: "【GK預購】WAKUWAKU 2027羊年新春限定－安妮亞舞獅賀歲 間諜家家酒" },
+    { id: 4, distributor: "toystation", name: "【現貨秒發】間諜家家酒 泳圈安妮亞 X WakuWaku" },
+    { id: 5, distributor: "toystation", name: "【預購】宮崎駿 典藏系列01-蘇菲小老太 X 螢火工作室" },
+    { id: 6, distributor: "uninhabitedisland", name: "【預購】霍爾的移動城堡 GK 蒐藏雕像 典藏系列01 蘇菲小老太 [螢火工作室]" },
+  ];
+  const matched = (a: number, b: number) =>
+    computeMatches(corpus).some((p) => p.listingId === a && p.matchedListingId === b);
+
+  it("rejects different monsters that only share the franchise", () => {
+    expect(matched(1, 2)).toBe(false); // 怨虎龍 ≠ 鎖刃龍
+  });
+
+  it("rejects different figures of the same character", () => {
+    expect(matched(3, 4)).toBe(false); // 舞獅安妮亞 ≠ 泳圈安妮亞
+  });
+
+  it("still matches the same product listed by two shops", () => {
+    expect(matched(5, 6)).toBe(true); // 蘇菲小老太 典藏系列01
+  });
+});
+
 describe("computeMatches — 真實誤配案例（2026-10-26 Terry 回報）", () => {
   // 同一批語料下才有「哪些詞很常見」的概念，所以案例連同雜訊一起餵進去
   const corpus = [
