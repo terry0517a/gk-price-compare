@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getDb, getListingsSummary } from "@/lib/db/client";
+import { getDb, getVisibleListings } from "@/lib/db/client";
 import ListingsBrowser from "../listings-browser";
 import ContentGate from "../content-gate";
 import SiteHeader from "../site-header";
@@ -13,9 +13,7 @@ export const metadata = {
 
 export default async function SpicyPage() {
   const db = await getDb();
-  const spicyListings = (await getListingsSummary(db)).filter(
-    (l) => l.contentRating === "suggestive" && l.reviewStatus === "approved",
-  );
+  const spicyListings = await getVisibleListings(db, "suggestive");
 
   return (
     <>

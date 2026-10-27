@@ -15,6 +15,7 @@ import {
   listFeedback,
   getComparablePairs,
   getListingsSummary,
+  getVisibleListings,
   recordPriceSnapshots,
   getPriceHistory,
   setReviewStatus,
@@ -220,6 +221,23 @@ describe("db client", () => {
     expect(row.name).toBe("摘要測試");
     expect(row.variants).toEqual([{ label: "標準版", price: 1000 }]);
     expect("description" in row).toBe(false);
+  });
+
+  it("getVisibleListings filters by rating and review status in SQL", async () => {
+    await upsertListing(db, makeListing({ name: "上架一般品", sourceUrl: "https://e.com/1" }));
+    await upsertListing(
+      db,
+      makeListing({ name: "待審品", sourceUrl: "https://e.com/2", reviewStatus: "pending" }),
+    );
+    await upsertListing(
+      db,
+      makeListing({ name: "成人品", sourceUrl: "https://e.com/3", contentRating: "adult" }),
+    );
+
+    const general = await getVisibleListings(db, "general");
+    expect(general.map((l) => l.name)).toEqual(["上架一般品"]);
+    const adult = await getVisibleListings(db, "adult");
+    expect(adult.map((l) => l.name)).toEqual(["成人品"]);
   });
 
   it("stores and lists feedback newest-first with categories", async () => {
