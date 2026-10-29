@@ -8,10 +8,10 @@ import {
 import { DISTRIBUTOR_INFO, distributorLabel } from "@/lib/distributors";
 import { seriesRank } from "@/lib/matching";
 import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
-import ListingsBrowser from "./listings-browser";
-import HeroBackdrop from "./hero-backdrop";
-import SiteHeader from "./site-header";
-import SiteFooter from "./site-footer";
+import ListingsBrowser from "../listings-browser";
+import HeroBackdrop from "../hero-backdrop";
+import SiteHeader from "../site-header";
+import SiteFooter from "../site-footer";
 
 export const dynamic = "force-dynamic";
 

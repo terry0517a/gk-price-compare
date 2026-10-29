@@ -2,12 +2,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
   getDb,
-  getListingById,
   getMatchesForListing,
   getPriceHistory,
   type StoredListing,
 } from "@/lib/db/client";
 import PriceChart from "./price-chart";
+import { loadPublicListing } from "./listing";
 import { distributorLabel } from "@/lib/distributors";
 import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
 import { RATING_RANK } from "@/lib/matching";
@@ -27,14 +27,11 @@ interface PageProps {
 
 export default async function ItemPage({ params }: PageProps) {
   const { id } = await params;
-  const numericId = Number(id);
-  if (!Number.isInteger(numericId) || numericId <= 0) notFound();
-
-  const db = await getDb();
-  const listing = await getListingById(db, numericId);
+  // 存在性與待審判斷在 layout.tsx 已做過（同一請求內 cache 共用，不會重查）
+  const listing = await loadPublicListing(id);
   if (!listing) notFound();
-  // 待審商品連直接網址都不開放（可能是漏判的裸露商品）
-  if (listing.reviewStatus === "pending") notFound();
+  const numericId = listing.id;
+  const db = await getDb();
 
   // 「可能同款」只帶出分級不高於本商品的項目，避免從一般頁繞進性感系/18+ 內容
   const history = await getPriceHistory(db, numericId);
