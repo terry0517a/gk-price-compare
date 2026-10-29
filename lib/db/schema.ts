@@ -1,3 +1,6 @@
+// 資料庫結構。放在 TypeScript 模組而不是獨立的 .sql 檔：
+// Vercel 的 serverless 函式只打包程式有 import 的檔案，用 fs 讀 .sql 會在線上找不到檔案。
+export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS listings (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   distributor TEXT NOT NULL,
@@ -52,3 +55,4 @@ CREATE TABLE IF NOT EXISTS backfill_progress (
   site_total INTEGER NOT NULL,
   updated_at TEXT NOT NULL
 );
+`;

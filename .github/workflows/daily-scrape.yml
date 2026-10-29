@@ -1,78 +1,33 @@
-# 每天自動抓取三家代理商的價格與庫存（全自動網站的第一根支柱）
+# 每天自動抓取各代理商最新一批商品的價格與庫存（全自動網站的第一根支柱）。
 # 時間：UTC 02:00 ＝ 台北 10:00；也可在 GitHub Actions 頁面手動觸發。
-# Render 免費方案的閘道約 100 秒會切斷長請求，所以一家一家抓、最後再算配對。
+#
+# 直接在 Actions 內執行抓取腳本、寫入 Turso，不經過網站：
+# 網站（Vercel）只負責讀資料庫，抓取不受 serverless 函式的時間限制，
+# 也不需要先把網站叫醒。與每晚的 catalog-backfill 同一種跑法。
 name: Daily scrape
 
 on:
   schedule:
     - cron: "0 2 * * *"
   workflow_dispatch:
-
-env:
-  BASE: https://gk-price-compare.onrender.com
+    inputs:
+      limit:
+        description: "每家最多抓幾筆（預設 30）"
+        required: false
+        default: "30"
 
 jobs:
   scrape:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
     steps:
-      - name: Wake service (Render free tier sleeps after 15 min idle)
-        run: |
-          for i in $(seq 1 20); do
-            body=$(curl -sS --max-time 60 \
-              -u "${{ secrets.SCRAPE_AUTH_USER }}:${{ secrets.SCRAPE_AUTH_PASSWORD }}" \
-              "$BASE/api/health" || true)
-            case "$body" in
-              "{"*) echo "service awake"; exit 0;;
-            esac
-            echo "waiting for wake-up ($i)..."
-            sleep 15
-          done
-          echo "::error::Service did not wake up"
-          exit 1
-
-      - name: Scrape each distributor
-        run: |
-          total_success=0
-          for d in kytoyscollection toyer toystation uninhabitedisland; do
-            echo "=== $d ==="
-            ok=""
-            for attempt in 1 2; do
-              response=$(curl -sS --max-time 95 \
-                -u "${{ secrets.SCRAPE_AUTH_USER }}:${{ secrets.SCRAPE_AUTH_PASSWORD }}" \
-                "$BASE/api/scrape?limit=30&distributor=$d" || true)
-              case "$response" in
-                "{"*)
-                  s=$(echo "$response" | python3 -c "import sys, json; print(json.load(sys.stdin)['success'])")
-                  f=$(echo "$response" | python3 -c "import sys, json; print(json.load(sys.stdin)['failed'])")
-                  echo "$d: success=$s failed=$f"
-                  total_success=$((total_success + s))
-                  ok=1
-                  break;;
-                *)
-                  echo "$d attempt $attempt: non-JSON response, retrying in 20s"
-                  sleep 20;;
-              esac
-            done
-            [ -n "$ok" ] || echo "::warning::$d scrape failed on both attempts"
-          done
-          echo "total_success=$total_success"
-          if [ "$total_success" = "0" ]; then
-            echo "::error::All distributor scrapes returned zero successes"
-            exit 1
-          fi
-
-      - name: Rebuild series tags and match pairs
-        run: |
-          for attempt in 1 2 3; do
-            response=$(curl -sS --max-time 95 \
-              -u "${{ secrets.SCRAPE_AUTH_USER }}:${{ secrets.SCRAPE_AUTH_PASSWORD }}" \
-              "$BASE/api/scrape?mode=enrich" || true)
-            case "$response" in
-              "{"*) echo "$response"; exit 0;;
-            esac
-            echo "enrich attempt $attempt: non-JSON, retrying in 20s"
-            sleep 20
-          done
-          echo "::error::Enrich step failed"
-          exit 1
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Scrape all distributors, then rebuild tags, matches and price snapshots
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+        run: npx tsx scripts/scrape.ts --limit=${{ inputs.limit || '30' }}

@@ -76,7 +76,13 @@ export function buildFeedbackEmail(
         "",
         contact ? `聯絡方式：${contact}` : "（未留聯絡方式）",
       ];
-  lines.push("", "—", "後台信箱：https://gk-price-compare.onrender.com/admin/feedback");
+  // 網站網址由環境變數提供（Vercel 自動設定 VERCEL_PROJECT_PRODUCTION_URL；可用 SITE_URL 覆寫）
+  const site =
+    process.env.SITE_URL?.trim().replace(/\/$/, "") ||
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : "");
+  if (site) lines.push("", "—", `後台信箱：${site}/admin/feedback`);
 
   return { subject, text: lines.join("\n") };
 }

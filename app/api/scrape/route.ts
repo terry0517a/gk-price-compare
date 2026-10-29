@@ -3,6 +3,9 @@ import { runScrape, enrichAndMatch } from "@/lib/scrape-runner";
 import { getDb } from "@/lib/db/client";
 
 export const dynamic = "force-dynamic";
+// 手動觸發用。排程抓取已改在 GitHub Actions 直接跑腳本（見 daily-scrape.yml），
+// 這裡放寬到 Vercel 允許的上限，避免抓一半被函式逾時切斷。
+export const maxDuration = 300;
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
