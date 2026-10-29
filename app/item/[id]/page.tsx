@@ -38,6 +38,10 @@ export default async function ItemPage({ params }: PageProps) {
 
   // 「可能同款」只帶出分級不高於本商品的項目，避免從一般頁繞進性感系/18+ 內容
   const history = await getPriceHistory(db, numericId);
+  // 走勢圖的「今天」在伺服器端定一次再傳給用戶端元件，兩邊才會畫出同一張圖。
+  // 伺服器元件每個請求只 render 一次，這裡的 Date.now() 就是請求時間，不是不純的重算。
+  // eslint-disable-next-line react-hooks/purity
+  const chartNow = Date.now();
   const first = history[0];
   const latest = history[history.length - 1];
   const changePct =
@@ -162,7 +166,10 @@ export default async function ItemPage({ params }: PageProps) {
         <div className="scan-divider mx-5 mt-3" />
         {history.length > 0 ? (
           <div className="px-3 py-3 sm:px-5">
-            <PriceChart points={history.map((p) => ({ price: p.price, recordedAt: p.recordedAt }))} />
+            <PriceChart
+              points={history.map((p) => ({ price: p.price, recordedAt: p.recordedAt }))}
+              now={chartNow}
+            />
             <details className="mt-1 px-2">
               <summary className="cursor-pointer select-none text-[11px] text-slate-500 hover:text-slate-400">
                 歷史紀錄（文字版）

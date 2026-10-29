@@ -7,18 +7,21 @@ interface Point {
   recordedAt: string;
 }
 
+const W = 640;
+const H = 180;
+const PAD = { top: 14, right: 14, bottom: 26, left: 52 };
+
 // 價格走勢：階梯折線（價格是離散跳動）。單一系列，不需圖例；
 // 滑過顯示日期與價格；最後一段延伸到今天代表「目前仍是此價」。
-export default function PriceChart({ points }: { points: Point[] }) {
+//
+// `now` 由伺服器端頁面傳入，不能在這裡讀 Date.now()：
+// 這個元件會在伺服器與瀏覽器各 render 一次，兩邊時間差幾秒就會算出
+// 不同的座標字串，React 會報 hydration mismatch（開發模式整頁跳錯誤）。
+export default function PriceChart({ points, now }: { points: Point[]; now: number }) {
   const [hover, setHover] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
 
-  const W = 640;
-  const H = 180;
-  const PAD = { top: 14, right: 14, bottom: 26, left: 52 };
-
   const model = useMemo(() => {
-    const now = Date.now();
     const xs = points.map((p) => new Date(p.recordedAt).getTime());
     const x0 = Math.min(...xs);
     const x1 = Math.max(now, ...xs);
@@ -47,7 +50,7 @@ export default function PriceChart({ points }: { points: Point[] }) {
     d += ` H ${xOf(x0 + spanX)}`;
 
     return { d, dots, xOf, yOf, x0, x1, pMin, pMax };
-  }, [points]);
+  }, [points, now]);
 
   const fmtDate = (iso: string) =>
     new Date(iso).toLocaleDateString("zh-TW", { month: "numeric", day: "numeric" });
