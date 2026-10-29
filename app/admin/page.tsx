@@ -39,27 +39,29 @@ export default async function AdminPage() {
   ];
 
   return (
-    <main className="mx-auto max-w-3xl px-4 pb-12 pt-5 sm:px-6">
+    <>
       <SiteHeader />
-      <header className="pb-6 pt-10">
-        <p className="overline-label">Admin</p>
-        <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-50">管理後台</h1>
-        <AdminNav current="/admin" />
-      </header>
+      <main className="mx-auto max-w-3xl px-4 pb-12 sm:px-6">
+        <header className="pb-6 pt-10">
+          <p className="overline-label">Admin</p>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-50">管理後台</h1>
+          <AdminNav current="/admin" />
+        </header>
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        {cards.map((c) => (
-          <Link key={c.href} href={c.href} className="glass glass-hover rounded-xl p-5">
-            <p className="font-semibold text-slate-100">{c.title}</p>
-            <p className="mt-1 text-xs leading-relaxed text-slate-500">{c.desc}</p>
-            <p className={`mt-3 text-sm font-semibold ${c.hot ? "text-amber-400" : "text-sky-400"}`}>
-              {c.stat}
-            </p>
-          </Link>
-        ))}
-      </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {cards.map((c) => (
+            <Link key={c.href} href={c.href} className="glass glass-hover rounded-xl p-5">
+              <p className="font-semibold text-slate-100">{c.title}</p>
+              <p className="mt-1 text-xs leading-relaxed text-slate-500">{c.desc}</p>
+              <p className={`mt-3 text-sm font-semibold ${c.hot ? "text-amber-400" : "text-sky-400"}`}>
+                {c.stat}
+              </p>
+            </Link>
+          ))}
+        </div>
 
-      <SiteFooter />
-    </main>
+        <SiteFooter />
+      </main>
+    </>
   );
 }

@@ -10,7 +10,7 @@ import { seriesRank } from "@/lib/matching";
 import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
 import ListingsBrowser from "../listings-browser";
 import HeroBackdrop from "../hero-backdrop";
-import SiteHeader from "../site-header";
+import SiteHeader, { PAGE_WIDTH, PAGE_GUTTER } from "../site-header";
 import SiteFooter from "../site-footer";
 
 export const dynamic = "force-dynamic";
@@ -114,9 +114,11 @@ export default async function HomePage({ searchParams }: PageProps) {
   }
 
   return (
-    <main className="relative mx-auto max-w-7xl px-4 pb-12 pt-5 sm:px-6">
+    // 背景層掛在整頁的外框上，才會橫跨整個視窗（原本掛在 1280 的欄位內，寬螢幕右側會被切齊）
+    <div className="relative">
       <HeroBackdrop images={backdropImages} />
       <SiteHeader />
+    <main className={`relative mx-auto ${PAGE_WIDTH} ${PAGE_GUTTER} pb-12`}>
 
       {/* 精簡 hero */}
       <header className="pb-5 pt-7 sm:pt-9">
@@ -226,5 +228,6 @@ export default async function HomePage({ searchParams }: PageProps) {
 
       <SiteFooter />
     </main>
+    </div>
   );
 }

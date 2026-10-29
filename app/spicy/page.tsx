@@ -2,7 +2,7 @@ import Link from "next/link";
 import { getDb, getVisibleListings } from "@/lib/db/client";
 import ListingsBrowser from "../listings-browser";
 import ContentGate from "../content-gate";
-import SiteHeader from "../site-header";
+import SiteHeader, { PAGE_WIDTH, PAGE_GUTTER } from "../site-header";
 
 export const dynamic = "force-dynamic";
 
@@ -17,9 +17,7 @@ export default async function SpicyPage() {
 
   return (
     <>
-      <div className="mx-auto max-w-7xl px-4 pt-5 sm:px-6">
-        <SiteHeader />
-      </div>
+      <SiteHeader />
       <ContentGate
       storageKey="gk-spicy-confirmed"
       badge="性感系"
@@ -27,7 +25,7 @@ export default async function SpicyPage() {
       description="本區商品風格較為性感（泳裝、兔女郎等），確定要進入嗎？"
       confirmLabel="確定進入"
     >
-      <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
+      <main className={`mx-auto ${PAGE_WIDTH} ${PAGE_GUTTER} py-10`}>
         <header className="mb-6">
           <Link href="/" className="text-xs text-sky-400 hover:text-sky-300">
             ← 返回首頁

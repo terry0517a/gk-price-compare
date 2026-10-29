@@ -3,7 +3,7 @@
 // 商品頁的 notFound() 會在串流開始後才觸發，HTTP 狀態碼變成 200 而不是 404。
 export default function HomeLoading() {
   return (
-    <main className="mx-auto max-w-7xl px-4 py-10 sm:px-5">
+    <main className="mx-auto max-w-[1700px] px-4 py-10 sm:px-6 lg:px-10">
       <div className="mb-8">
         <div className="skeleton h-10 w-72 max-w-full" />
         <div className="skeleton mt-3 h-4 w-80 max-w-full" />

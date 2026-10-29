@@ -2,7 +2,7 @@ import Link from "next/link";
 import { getDb, getVisibleListings } from "@/lib/db/client";
 import ListingsBrowser from "../listings-browser";
 import ContentGate from "../content-gate";
-import SiteHeader from "../site-header";
+import SiteHeader, { PAGE_WIDTH, PAGE_GUTTER } from "../site-header";
 
 export const dynamic = "force-dynamic";
 
@@ -18,9 +18,7 @@ export default async function AdultPage() {
 
   return (
     <>
-      <div className="mx-auto max-w-7xl px-4 pt-5 sm:px-6">
-        <SiteHeader />
-      </div>
+      <SiteHeader />
       <ContentGate
       storageKey="gk-adult-confirmed"
       badge="18+"
@@ -28,7 +26,7 @@ export default async function AdultPage() {
       description="本區商品含成人內容，僅限年滿 18 歲者瀏覽。"
       confirmLabel="我已滿 18 歲"
     >
-      <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
+      <main className={`mx-auto ${PAGE_WIDTH} ${PAGE_GUTTER} py-10`}>
         <header className="mb-6">
           <Link href="/" className="text-xs text-sky-400 hover:text-sky-300">
             ← 返回首頁
