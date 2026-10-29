@@ -3,6 +3,12 @@ import * as kytoyscollection from "./scrapers/kytoyscollection";
 import * as toyer from "./scrapers/toyer";
 import * as toystation from "./scrapers/toystation";
 import * as uninhabitedisland from "./scrapers/uninhabitedisland";
+import * as notwogk from "./scrapers/notwogk";
+import * as gknation from "./scrapers/gknation";
+import * as onegotoys from "./scrapers/onegotoys";
+import * as scctoys from "./scrapers/scctoys";
+import * as jigk from "./scrapers/jigk";
+import { newestByLastmod, parseSitemapEntries, parseSitemapIndex } from "./scrapers/sitemap";
 import { isBalancePaymentListing, type ScrapedProduct } from "./scrapers/types";
 import {
   getDb,
@@ -29,12 +35,23 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// 5xx 與連線錯誤重試兩次（間隔 2s、5s）：GK國度的 sitemap 索引偶發 504，
+// 一次失敗就放棄會讓那家整天沒資料
+const RETRY_DELAYS_MS = [2000, 5000];
+
 async function fetchHtml(url: string): Promise<string> {
-  const res = await fetch(url, { headers: { "User-Agent": USER_AGENT } });
-  if (!res.ok) {
-    throw new Error(`Failed to fetch ${url}: ${res.status}`);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await fetch(url, { headers: { "User-Agent": USER_AGENT } });
+      if (res.ok) return res.text();
+      if (res.status < 500 || attempt >= RETRY_DELAYS_MS.length) {
+        throw new Error(`Failed to fetch ${url}: ${res.status}`);
+      }
+    } catch (err) {
+      if (attempt >= RETRY_DELAYS_MS.length) throw err;
+    }
+    await sleep(RETRY_DELAYS_MS[attempt]);
   }
-  return res.text();
 }
 
 interface Distributor {
@@ -96,7 +113,51 @@ const DISTRIBUTORS: Distributor[] = [
     },
     parseProductPage: toystation.parseProductPage,
   },
+  // ── 2026-10-29 新增五家 ──
+  {
+    id: "notwogk",
+    // EasyStore 沒有可靠的「最新」分類頁：掃全部 sitemap 分頁、依 lastmod 取最新一批
+    listProductUrls: () => easystoreNewestByLastmod(notwogk.ORIGIN, 60),
+    parseProductPage: notwogk.parseProductPage,
+  },
+  {
+    id: "gknation",
+    listProductUrls: () => easystoreNewestByLastmod(gknation.ORIGIN, 60),
+    parseProductPage: gknation.parseProductPage,
+  },
+  {
+    id: "onegotoys",
+    listProductUrls: async () =>
+      onegotoys.extractProductUrls(await fetchHtml(onegotoys.DAILY_COLLECTION_URL)),
+    parseProductPage: onegotoys.parseProductPage,
+  },
+  {
+    id: "scctoys",
+    // Shopline 分類頁是前端渲染；sitemap 兩萬八千筆含 lastmod，取最近異動的一批
+    listProductUrls: async () =>
+      scctoys.extractProductUrlsFromSitemap(await fetchHtml("https://www.scctoys.com.tw/sitemap.xml"), 60),
+    parseProductPage: scctoys.parseProductPage,
+  },
+  {
+    id: "jigk",
+    // 全站不到三百件、sitemap 沒有先後資訊：每天把清單前幾十筆走一遍即可
+    listProductUrls: async () =>
+      jigk.extractItemUrlsFromSitemap(await fetchHtml("https://jigk.com.tw/sitemap.xml")),
+    parseProductPage: jigk.parseProductPage,
+  },
 ];
+
+// EasyStore 系：sitemap_products 索引 → 各分頁 → 依 lastmod 取最新 limit 筆商品
+async function easystoreNewestByLastmod(origin: string, limit: number): Promise<string[]> {
+  const index = await fetchHtml(`${origin}/sitemap_products.xml?page=1&limit=500`);
+  const sheets = parseSitemapIndex(index);
+  const entries = [];
+  for (const sheet of sheets) {
+    entries.push(...parseSitemapEntries(await fetchHtml(sheet)));
+    await sleep(200);
+  }
+  return newestByLastmod(entries, limit, (u) => u.includes("/products/"));
+}
 
 export interface ScrapeItemResult {
   distributor: string;

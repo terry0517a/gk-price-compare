@@ -8,6 +8,11 @@ import * as kytoyscollection from "../lib/scrapers/kytoyscollection";
 import * as toyer from "../lib/scrapers/toyer";
 import * as toystation from "../lib/scrapers/toystation";
 import * as uninhabitedisland from "../lib/scrapers/uninhabitedisland";
+import * as notwogk from "../lib/scrapers/notwogk";
+import * as gknation from "../lib/scrapers/gknation";
+import * as onegotoys from "../lib/scrapers/onegotoys";
+import * as scctoys from "../lib/scrapers/scctoys";
+import * as jigk from "../lib/scrapers/jigk";
 import { isBalancePaymentListing, type ScrapedProduct } from "../lib/scrapers/types";
 
 const UA =
@@ -16,10 +21,19 @@ const THROTTLE_MS = 1200; // 全量回填用更慢的節流，對店家更禮貌
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// 5xx 與連線錯誤重試兩次（GK國度 sitemap 索引偶發 504）
 async function get(url: string): Promise<string> {
-  const res = await fetch(url, { headers: { "User-Agent": UA } });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.text();
+  const delays = [2000, 5000];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await fetch(url, { headers: { "User-Agent": UA } });
+      if (res.ok) return res.text();
+      if (res.status < 500 || attempt >= delays.length) throw new Error(`HTTP ${res.status}`);
+    } catch (err) {
+      if (attempt >= delays.length) throw err;
+    }
+    await sleep(delays[attempt]);
+  }
 }
 
 // 尊重 robots.txt：確認 /products 沒有被對所有 UA 禁止
@@ -104,6 +118,38 @@ const SOURCES: CatalogSource[] = [
     allUrls: async () =>
       toyer.extractProductUrlsFromSitemap(await get("https://www.toyer-gk.com/sitemap.xml")),
     parse: toyer.parseProductPage,
+  },
+  // ── 2026-10-29 新增五家 ──
+  {
+    id: "jigk",
+    origin: "https://jigk.com.tw",
+    allUrls: async () => jigk.extractItemUrlsFromSitemap(await get("https://jigk.com.tw/sitemap.xml")),
+    parse: jigk.parseProductPage,
+  },
+  {
+    id: "notwogk",
+    origin: notwogk.ORIGIN,
+    allUrls: () => easystoreAllUrls(notwogk.ORIGIN),
+    parse: notwogk.parseProductPage,
+  },
+  {
+    id: "gknation",
+    origin: gknation.ORIGIN,
+    allUrls: () => easystoreAllUrls(gknation.ORIGIN),
+    parse: gknation.parseProductPage,
+  },
+  {
+    id: "onegotoys",
+    origin: "https://onegotoys.easy.co",
+    allUrls: () => easystoreAllUrls("https://onegotoys.easy.co"),
+    parse: onegotoys.parseProductPage,
+  },
+  {
+    id: "scctoys",
+    origin: "https://www.scctoys.com.tw",
+    allUrls: async () =>
+      scctoys.extractProductUrlsFromSitemap(await get("https://www.scctoys.com.tw/sitemap.xml")),
+    parse: scctoys.parseProductPage,
   },
 ];
 
