@@ -17,22 +17,55 @@ export function extractProductUrls(html: string): string[] {
   return [...urls];
 }
 
-export function parseProductPage(html: string): ScrapedProduct {
-  const match = html.match(/product:\s*(\{[\s\S]*?\}),\s*onVariantSelected/);
-  if (!match) {
-    throw new Error("Could not find embedded product JSON on page");
+// EasyStore 商品頁內嵌 `product: {...}, onVariantSelected`。
+// 以括號配對截取，而不是懶惰正規式：商品描述裡常出現 "}," 之類的字元
+// （不二GK 的頁面就是），懶惰比對會在描述中途截斷讓 JSON.parse 失敗。
+export function extractProductJson(html: string): unknown {
+  const start = html.indexOf("product:");
+  if (start < 0) throw new Error("Could not find embedded product JSON on page");
+  const open = html.indexOf("{", start);
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = open; i < html.length; i++) {
+    const c = html[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (c === "\\") escaped = true;
+      else if (c === '"') inString = false;
+      continue;
+    }
+    if (c === '"') inString = true;
+    else if (c === "{") depth++;
+    else if (c === "}") {
+      depth--;
+      if (depth === 0) return JSON.parse(html.slice(open, i + 1));
+    }
   }
+  throw new Error("Embedded product JSON is unbalanced");
+}
 
-  const data = JSON.parse(match[1]);
+export function parseProductPage(html: string): ScrapedProduct {
+  const data = extractProductJson(html) as {
+    available?: boolean;
+    name: string;
+    price: number | string;
+    description?: string;
+    variants?: { title?: string; name?: string; price?: number; featured_image?: { img_url?: string } }[];
+  };
   const available = Boolean(data.available);
   const name: string = data.name;
   const imageUrl: string | null =
     data.variants?.[0]?.featured_image?.img_url ?? null;
 
+  // GK國度這類純預購站的商品名沒有「預購」字樣，但版本叫「訂金／全款」，一樣是預購
+  const hasDepositVariant = (data.variants ?? []).some((v) =>
+    /訂金|預購|預定/.test(String(v.title ?? v.name ?? "")),
+  );
   let stockStatus: ScrapedProduct["stockStatus"];
   if (!available) {
     stockStatus = "sold_out";
-  } else if (name.includes("預購")) {
+  } else if (name.includes("預購") || hasDepositVariant) {
     stockStatus = "preorder";
   } else {
     stockStatus = "in_stock";
