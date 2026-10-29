@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   parseProductPage,
   pickLatestByDateSlug,
+  newestSheetUrls,
 } from "../../lib/scrapers/uninhabitedisland";
 import { isBalancePaymentListing } from "../../lib/scrapers/types";
 
@@ -55,5 +56,28 @@ describe("pickLatestByDateSlug", () => {
       "https://theuninhabitedisland.com/products/20260901-2",
       "https://theuninhabitedisland.com/products/no-date-slug",
     ]);
+  });
+});
+
+describe("newestSheetUrls", () => {
+  // 實測（2026-10-27）：sitemap_products.xml 索引共 27 份，
+  // 第 1 份放最新商品（slug 20261026…），第 26、27 份是 2025 年的舊品與補款賣場。
+  // 每日抓取以前取「最後兩份」，整年只抓到舊補款頁，無人島形同停擺。
+  const index = `<?xml version="1.0"?>
+<sitemapindex>
+  <sitemap><loc>https://theuninhabitedisland.com/sitemap_products_1.xml</loc></sitemap>
+  <sitemap><loc>https://theuninhabitedisland.com/sitemap_products_2.xml</loc></sitemap>
+  <sitemap><loc>https://theuninhabitedisland.com/sitemap_products_3.xml</loc></sitemap>
+</sitemapindex>`;
+
+  it("takes the first sheets of the index, which hold the newest products", () => {
+    expect(newestSheetUrls(index, 2)).toEqual([
+      "https://theuninhabitedisland.com/sitemap_products_1.xml",
+      "https://theuninhabitedisland.com/sitemap_products_2.xml",
+    ]);
+  });
+
+  it("returns everything when the index is shorter than requested", () => {
+    expect(newestSheetUrls(index, 10)).toHaveLength(3);
   });
 });

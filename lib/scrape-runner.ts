@@ -67,11 +67,13 @@ const DISTRIBUTORS: Distributor[] = [
   {
     id: "uninhabitedisland",
     listProductUrls: async () => {
-      // sitemap 是索引（27 份）且不照時間排；取最後兩份、依 slug 日期取最新一批
+      // sitemap 是索引（27 份）：第 1 份最新、最後幾份是 2025 年的舊補款頁。
+      // 以前取「最後兩份」，每天抓到的全是補款賣場（全部被 shouldSkip 跳過），
+      // 無人島實際上一整季沒抓到新品。改取最前面兩份，再依 slug 日期取最新一批。
       const index = await fetchHtml(
         "https://theuninhabitedisland.com/sitemap_products.xml?page=1&limit=500",
       );
-      const sheets = [...index.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]).slice(-2);
+      const sheets = uninhabitedisland.newestSheetUrls(index, 2);
       const urls: string[] = [];
       for (const sheet of sheets) {
         const xml = await fetchHtml(sheet);
@@ -110,6 +112,8 @@ export interface ScrapeSummary {
   totalFound: number;
   success: number;
   failed: number;
+  // 抓到但刻意不入庫的頁數（補款賣場）。success=0 時用它分辨「沒新品」與「抓錯地方」
+  skipped: number;
   items: ScrapeItemResult[];
   enrichment?: { enriched: number; matchPairs: number } | { error: string };
 }
@@ -164,6 +168,7 @@ export async function runScrape(options: ScrapeOptions = {}): Promise<ScrapeSumm
   let totalFound = 0;
   let success = 0;
   let failed = 0;
+  let skipped = 0;
   const items: ScrapeItemResult[] = [];
 
   const targets = only ? DISTRIBUTORS.filter((d) => d.id === only) : DISTRIBUTORS;
@@ -193,6 +198,7 @@ export async function runScrape(options: ScrapeOptions = {}): Promise<ScrapeSumm
         const product = distributor.parseProductPage(html);
         // 補款賣場（標價是尾款餘額）所有代理商一律跳過
         if (isBalancePaymentListing(product.name) || distributor.shouldSkip?.(product)) {
+          skipped++;
           await sleep(500);
           continue;
         }
@@ -250,5 +256,5 @@ export async function runScrape(options: ScrapeOptions = {}): Promise<ScrapeSumm
     }
   }
 
-  return { totalFound, success, failed, items, enrichment };
+  return { totalFound, success, failed, skipped, items, enrichment };
 }

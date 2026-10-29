@@ -1,4 +1,6 @@
-// 首頁載入骨架：伺服器撈資料時先給版面輪廓，不再空白等待
+// 首頁載入骨架：伺服器撈資料時先給版面輪廓，不再空白等待。
+// 放在 (home) 路由群組內只包首頁：若放在 app/ 根層會包住所有路由，
+// 商品頁的 notFound() 會在串流開始後才觸發，HTTP 狀態碼變成 200 而不是 404。
 export default function HomeLoading() {
   return (
     <main className="mx-auto max-w-7xl px-4 py-10 sm:px-5">

@@ -30,6 +30,19 @@ function readConfirmed(key: string): boolean {
   }
 }
 
+// 寫入放在元件外：React 不允許在 hook 回呼裡改動已交給 hook 的物件
+// （store 是 useCallback 的依賴），改由模組層函式持有並通知訂閱者。
+function confirmGate(key: string): void {
+  const store = getStore(key);
+  store.memory = true;
+  try {
+    localStorage.setItem(key, "1");
+  } catch {
+    // 存不了就只靠記憶體備援
+  }
+  store.listeners.forEach((l) => l());
+}
+
 export default function ContentGate({
   storageKey,
   badge,
@@ -63,15 +76,7 @@ export default function ContentGate({
     () => false,
   );
 
-  const confirm = useCallback(() => {
-    store.memory = true;
-    try {
-      localStorage.setItem(storageKey, "1");
-    } catch {
-      // 存不了就只靠記憶體備援
-    }
-    store.listeners.forEach((l) => l());
-  }, [store, storageKey]);
+  const confirm = useCallback(() => confirmGate(storageKey), [storageKey]);
 
   if (!confirmed) {
     return (

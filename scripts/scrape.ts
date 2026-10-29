@@ -16,7 +16,9 @@ async function main() {
     }
   }
 
-  console.log(`Done. ${summary.success} succeeded, ${summary.failed} failed.`);
+  console.log(
+    `Done. ${summary.success} succeeded, ${summary.failed} failed, ${summary.skipped} skipped (補款賣場).`,
+  );
 }
 
 main().catch((err) => {

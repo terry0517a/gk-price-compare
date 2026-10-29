@@ -2,12 +2,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
   getDb,
-  getListingById,
   getMatchesForListing,
   getPriceHistory,
   type StoredListing,
 } from "@/lib/db/client";
 import PriceChart from "./price-chart";
+import { loadPublicListing } from "./listing";
 import { distributorLabel } from "@/lib/distributors";
 import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
 import { RATING_RANK } from "@/lib/matching";
@@ -27,17 +27,18 @@ interface PageProps {
 
 export default async function ItemPage({ params }: PageProps) {
   const { id } = await params;
-  const numericId = Number(id);
-  if (!Number.isInteger(numericId) || numericId <= 0) notFound();
-
-  const db = await getDb();
-  const listing = await getListingById(db, numericId);
+  // 存在性與待審判斷在 layout.tsx 已做過（同一請求內 cache 共用，不會重查）
+  const listing = await loadPublicListing(id);
   if (!listing) notFound();
-  // 待審商品連直接網址都不開放（可能是漏判的裸露商品）
-  if (listing.reviewStatus === "pending") notFound();
+  const numericId = listing.id;
+  const db = await getDb();
 
   // 「可能同款」只帶出分級不高於本商品的項目，避免從一般頁繞進性感系/18+ 內容
   const history = await getPriceHistory(db, numericId);
+  // 走勢圖的「今天」在伺服器端定一次再傳給用戶端元件，兩邊才會畫出同一張圖。
+  // 伺服器元件每個請求只 render 一次，這裡的 Date.now() 就是請求時間，不是不純的重算。
+  // eslint-disable-next-line react-hooks/purity
+  const chartNow = Date.now();
   const first = history[0];
   const latest = history[history.length - 1];
   const changePct =
@@ -162,7 +163,10 @@ export default async function ItemPage({ params }: PageProps) {
         <div className="scan-divider mx-5 mt-3" />
         {history.length > 0 ? (
           <div className="px-3 py-3 sm:px-5">
-            <PriceChart points={history.map((p) => ({ price: p.price, recordedAt: p.recordedAt }))} />
+            <PriceChart
+              points={history.map((p) => ({ price: p.price, recordedAt: p.recordedAt }))}
+              now={chartNow}
+            />
             <details className="mt-1 px-2">
               <summary className="cursor-pointer select-none text-[11px] text-slate-500 hover:text-slate-400">
                 歷史紀錄（文字版）
