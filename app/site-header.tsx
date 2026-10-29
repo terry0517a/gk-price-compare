@@ -11,11 +11,18 @@ export function LogoMark({ size = 22 }: { size?: number }) {
   );
 }
 
+// 內容最大寬度：寬螢幕（1920）下 1280 的欄位兩側會留 320px 空底，看起來像被裁切；
+// 放寬到 1700 仍保留閱讀邊界。各頁 <main> 與頁首共用這個值。
+export const PAGE_WIDTH = "max-w-[1700px]";
+export const PAGE_GUTTER = "px-4 sm:px-6 lg:px-10";
+
 // 全站共用頂欄（StockX 式）：LOGO｜置中大搜尋框｜分區入口。
+// 橫跨整個視窗，放在各頁 <main> 之外；內容本身仍以 PAGE_WIDTH 置中。
 // 搜尋送出後回到首頁以 ?q= 過濾；點 LOGO 回到未篩選的首頁
 export default function SiteHeader() {
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 py-1 sm:flex-nowrap">
+    <header className={`w-full pt-5 ${PAGE_GUTTER}`}>
+      <div className={`mx-auto flex flex-wrap items-center gap-x-4 gap-y-2.5 py-1 sm:flex-nowrap ${PAGE_WIDTH}`}>
       <Link href="/" className="flex shrink-0 items-center gap-2.5 transition hover:opacity-80">
         <LogoMark />
         <span className="font-mono text-sm font-semibold tracking-[0.22em] text-slate-100">
@@ -43,6 +50,7 @@ export default function SiteHeader() {
           18+
         </Link>
       </nav>
-    </div>
+      </div>
+    </header>
   );
 }
