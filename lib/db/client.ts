@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { ContentRating } from "../matching";
 import type { ProductVariant } from "../scrapers/types";
+import { SCHEMA_SQL } from "./schema";
 
 export type StockStatus = "in_stock" | "sold_out" | "preorder";
 
@@ -89,11 +90,7 @@ export async function createDb(url: string, authToken?: string): Promise<Client>
   }
 
   const client = createClient({ url, authToken });
-  const schema = fs.readFileSync(
-    path.join(process.cwd(), "lib", "db", "schema.sql"),
-    "utf-8",
-  );
-  await client.executeMultiple(schema);
+  await client.executeMultiple(SCHEMA_SQL);
   await migrate(client);
   return client;
 }
