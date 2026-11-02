@@ -225,3 +225,23 @@ describe("computeMatches", () => {
     expect(pairs).toHaveLength(0);
   });
 });
+
+describe("computeMatches — 大量商品（2026-11-02 全量回填崩潰）", () => {
+  it("does not overflow when thousands of listings share a common token", () => {
+    // 全量回填後約 3 萬件，常見詞的桶子兩兩組合超過 Set 上限（2^24）而 RangeError。
+    // 8000 件、三家代理商共享「商品」：跨家組合約 2100 萬組 key，舊寫法崩潰。
+    const shops = ["toystation", "toyer", "kytoyscollection"];
+    const corpus = Array.from({ length: 8000 }, (_, i) => ({
+      id: i + 1,
+      distributor: shops[i % 3],
+      name: `【預購】預購 商品${i} 編號${i * 7919}`,
+    }));
+    // 混入一組真正的同款，確認略過常見詞後仍配得到
+    corpus.push(
+      { id: 90001, distributor: "toystation", name: "【預購】蒼藍幻影 騎士團長 雕像 X 星辰工作室" },
+      { id: 90002, distributor: "kytoyscollection", name: "【GK預購】星辰工作室 蒼藍幻影 騎士團長 雕像" },
+    );
+    const pairs = computeMatches(corpus);
+    expect(pairs.some((p) => p.listingId === 90001 && p.matchedListingId === 90002)).toBe(true);
+  }, 60_000);
+});
