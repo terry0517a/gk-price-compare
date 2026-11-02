@@ -238,8 +238,12 @@ export function computeMatches(listings: MatchInput[]): MatchPair[] {
   const seen = new Set<string>();
   const pairs: MatchPair[] = [];
 
-  for (const bucket of index.values()) {
+  for (const [token, bucket] of index) {
     if (bucket.length < 2) continue;
+    // 常見詞永遠不算證據，而合格配對至少共享 MIN_DISTINCTIVE_SAME_STUDIO 個罕見詞，
+    // 必定會在某個罕見詞的桶子裡被比到——略過常見詞桶子不會漏配。
+    // 不略過的話，全量回填（約 3 萬件）時常見詞桶子的兩兩組合超過 Set 上限（2^24）而崩潰。
+    if ((docFreq.get(token) ?? 0) > commonCutoff) continue;
     for (let x = 0; x < bucket.length; x++) {
       for (let y = x + 1; y < bucket.length; y++) {
         const a = tokenized[bucket[x]];
