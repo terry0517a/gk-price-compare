@@ -60,9 +60,12 @@ export function normalizeDescription(raw: string | null | undefined): string | n
   if (!raw) return null;
   const text = htmlToText(raw);
   if (!text) return null;
-  return text.length > MAX_DESCRIPTION_LENGTH
-    ? `${text.slice(0, MAX_DESCRIPTION_LENGTH)}…`
-    : text;
+  if (text.length <= MAX_DESCRIPTION_LENGTH) return text;
+  // 截斷點若落在 emoji（代理字元對）中間就退一格：落單的半個字元會讓 Turso 以 HTTP 400 拒收整筆商品
+  let cut = MAX_DESCRIPTION_LENGTH;
+  const code = text.charCodeAt(cut - 1);
+  if (code >= 0xd800 && code <= 0xdbff) cut--;
+  return `${text.slice(0, cut)}…`;
 }
 
 // 【補款】賣場的標價是「尾款餘額」不是售價，入庫會污染比價——所有代理商一律跳過
