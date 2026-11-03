@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getDb, getAllListings, listFeedback } from "@/lib/db/client";
+import { getDb, getListingCounts, listFeedback } from "@/lib/db/client";
 import SiteHeader from "../site-header";
 import SiteFooter from "../site-footer";
 import AdminNav from "./admin-nav";
@@ -10,16 +10,18 @@ export const metadata = { title: "管理後台｜GK Price Radar" };
 
 export default async function AdminPage() {
   const db = await getDb();
-  const all = await getAllListings(db);
+  // 只取分組計數，不載入整張表（4 萬件整表載入會超過執行時限）
+  const counts = [...(await getListingCounts(db)).values()];
   const feedback = await listFeedback(db);
-  const pending = all.filter((l) => l.reviewStatus === "pending").length;
+  const pending = counts.reduce((sum, c) => sum + c.pending, 0);
+  const total = counts.reduce((sum, c) => sum + c.total, 0);
 
   const cards = [
     {
       href: "/admin/review",
       title: "商品審核",
       desc: "看圖放行新商品、調整分級與精選",
-      stat: `${pending} 件待審`,
+      stat: `${pending.toLocaleString()} 件待審`,
       hot: pending > 0,
     },
     {
@@ -33,7 +35,7 @@ export default async function AdminPage() {
       href: "/admin/progress",
       title: "回填進度",
       desc: "各代理商全目錄下載的即時進度",
-      stat: `${all.length.toLocaleString()} 件已入庫`,
+      stat: `${total.toLocaleString()} 件已入庫`,
       hot: false,
     },
   ];
