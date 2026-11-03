@@ -570,3 +570,35 @@ export async function listBackfillProgress(database: Client): Promise<BackfillPr
     updatedAt: String(row.updatedAt),
   }));
 }
+
+export interface ListingCounts {
+  total: number;
+  pending: number;
+  home: number; // 已審核一般分級＝首頁看得到
+  zones: number; // 已審核性感系／18+
+}
+
+// 後台統計專用：在資料庫裡分組計數。
+// 全量回填後約 4 萬件，整表載入再計數要 40 秒以上，會超過 Vercel 執行時限而崩潰。
+export async function getListingCounts(database: Client): Promise<Map<string, ListingCounts>> {
+  const result = await database.execute(
+    `SELECT distributor,
+            COUNT(*) AS total,
+            SUM(review_status = 'pending') AS pending,
+            SUM(review_status = 'approved' AND content_rating = 'general') AS home,
+            SUM(review_status = 'approved' AND content_rating != 'general') AS zones
+     FROM listings
+     GROUP BY distributor`,
+  );
+  return new Map(
+    result.rows.map((row) => [
+      String(row.distributor),
+      {
+        total: Number(row.total),
+        pending: Number(row.pending ?? 0),
+        home: Number(row.home ?? 0),
+        zones: Number(row.zones ?? 0),
+      },
+    ]),
+  );
+}

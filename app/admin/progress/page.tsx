@@ -1,4 +1,4 @@
-import { getDb, getAllListings, listBackfillProgress } from "@/lib/db/client";
+import { getDb, getListingCounts, listBackfillProgress } from "@/lib/db/client";
 import { distributorLabel, DISTRIBUTOR_INFO } from "@/lib/distributors";
 import Link from "next/link";
 import SiteHeader from "../../site-header";
@@ -12,35 +12,25 @@ export const metadata = { title: "資料回填進度｜GK Price Radar" };
 
 export default async function ProgressPage() {
   const db = await getDb();
-  const all = await getAllListings(db);
+  // 只取分組計數，不載入整張表（4 萬件整表載入會超過執行時限）
+  const counts = await getListingCounts(db);
   const progress = await listBackfillProgress(db);
-
-  const ingestedBy = new Map<string, number>();
-  const pendingBy = new Map<string, number>();
-  for (const l of all) {
-    ingestedBy.set(l.distributor, (ingestedBy.get(l.distributor) ?? 0) + 1);
-    if (l.reviewStatus === "pending") {
-      pendingBy.set(l.distributor, (pendingBy.get(l.distributor) ?? 0) + 1);
-    }
-  }
 
   const rows = Object.keys(DISTRIBUTOR_INFO).map((id) => {
     const siteTotal = progress.find((p) => p.distributor === id)?.siteTotal ?? null;
-    const ingested = ingestedBy.get(id) ?? 0;
+    const c = counts.get(id);
+    const ingested = c?.total ?? 0;
     const pct = siteTotal && siteTotal > 0 ? Math.min(100, (ingested / siteTotal) * 100) : null;
-    return { id, siteTotal, ingested, pct, pending: pendingBy.get(id) ?? 0 };
+    return { id, siteTotal, ingested, pct, pending: c?.pending ?? 0 };
   });
 
   // 入庫總數與「首頁看得到的數量」常被誤會，這裡明確拆解
-  const totalIngested = all.length;
+  const all = [...counts.values()];
+  const totalIngested = all.reduce((sum, c) => sum + c.total, 0);
   const totalSite = rows.reduce((sum, r) => sum + (r.siteTotal ?? 0), 0);
-  const totalPending = all.filter((l) => l.reviewStatus === "pending").length;
-  const liveOnHome = all.filter(
-    (l) => l.reviewStatus === "approved" && l.contentRating === "general",
-  ).length;
-  const inZones = all.filter(
-    (l) => l.reviewStatus === "approved" && l.contentRating !== "general",
-  ).length;
+  const totalPending = all.reduce((sum, c) => sum + c.pending, 0);
+  const liveOnHome = all.reduce((sum, c) => sum + c.home, 0);
+  const inZones = all.reduce((sum, c) => sum + c.zones, 0);
   const lastUpdate = progress.length
     ? progress.map((p) => p.updatedAt).sort().at(-1)
     : null;
@@ -58,7 +48,7 @@ export default async function ProgressPage() {
             全目錄回填進度
           </h1>
           <p className="mt-2 text-sm text-slate-400">
-            每晚 01:30（台北）自動抓一批（約 400 件），一家完成換下一家。本頁每 60 秒自動更新。
+            每晚 01:30（台北）自動抓一批。本頁每 60 秒自動更新。
           </p>
           <AdminNav current="/admin/progress" />
         </header>
@@ -78,18 +68,18 @@ export default async function ProgressPage() {
             <p className="text-[11px] text-slate-500">首頁可見（已審核一般）</p>
           </div>
           <div className="stat-card">
-            <p className="stat-value text-xl font-semibold text-amber-400">{totalPending}</p>
+            <p className="stat-value text-xl font-semibold text-amber-400">{totalPending.toLocaleString()}</p>
             <p className="text-[11px] text-slate-500">待人工審核（隱藏中）</p>
           </div>
           <div className="stat-card">
-            <p className="stat-value text-xl font-semibold text-slate-300">{inZones}</p>
+            <p className="stat-value text-xl font-semibold text-slate-300">{inZones.toLocaleString()}</p>
             <p className="text-[11px] text-slate-500">性感系／18+ 專區</p>
           </div>
         </div>
         <p className="mt-2 text-[11px] text-slate-500">
           入庫 {totalIngested.toLocaleString()} ＝ 首頁 {liveOnHome.toLocaleString()} ＋ 待審{" "}
-          {totalPending} ＋ 專區 {inZones}
-          {totalSite > 0 && `　|　四站全站共 ${totalSite.toLocaleString()} 件`}
+          {totalPending.toLocaleString()} ＋ 專區 {inZones.toLocaleString()}
+          {totalSite > 0 && `　|　各站全站共 ${totalSite.toLocaleString()} 件`}
         </p>
 
         {/* 各家進度條 */}

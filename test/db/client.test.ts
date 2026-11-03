@@ -23,6 +23,7 @@ import {
   setReviewStatus,
   upsertBackfillProgress,
   listBackfillProgress,
+  getListingCounts,
   replaceAllMatches,
   type Listing,
 } from "../../lib/db/client";
@@ -240,6 +241,20 @@ describe("db client", () => {
     expect(general.map((l) => l.name)).toEqual(["上架一般品"]);
     const adult = await getVisibleListings(db, "adult");
     expect(adult.map((l) => l.name)).toEqual(["成人品"]);
+  });
+
+  it("getListingCounts aggregates per distributor in SQL (admin pages must not load every row)", async () => {
+    await upsertListing(db, makeListing({ sourceUrl: "https://e.com/a1" }));
+    await upsertListing(db, makeListing({ sourceUrl: "https://e.com/a2", reviewStatus: "pending" }));
+    await upsertListing(db, makeListing({ sourceUrl: "https://e.com/a3", contentRating: "adult" }));
+    await upsertListing(
+      db,
+      makeListing({ distributor: "toyer", sourceUrl: "https://e.com/b1", reviewStatus: "pending" }),
+    );
+
+    const counts = await getListingCounts(db);
+    expect(counts.get("kytoyscollection")).toEqual({ total: 3, pending: 1, home: 1, zones: 1 });
+    expect(counts.get("toyer")).toEqual({ total: 1, pending: 1, home: 0, zones: 0 });
   });
 
   it("getPendingForReview returns only reviewable pending rows in the lightest shape", async () => {
