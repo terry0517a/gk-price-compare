@@ -16,6 +16,7 @@ import {
   getAllListings,
   updateListingEnrichment,
   replaceAllMatches,
+  retryOnStaleSocket,
   recordPriceSnapshots,
 } from "./db/client";
 import {
@@ -210,7 +211,8 @@ export async function enrichAndMatch(
   const pairs = computeMatches(
     listings.map((l) => ({ id: l.id, distributor: l.distributor, name: l.name })),
   );
-  await replaceAllMatches(db, pairs);
+  // 配對是約 20 秒的純運算，算完時閒置連線可能已斷；整表重建可安全重試
+  await retryOnStaleSocket(() => replaceAllMatches(db, pairs));
 
   return { enriched: changed.length, matchPairs: pairs.length, priceSnapshots };
 }

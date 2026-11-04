@@ -380,6 +380,8 @@ export async function setReviewStatus(
 
 // 每個 INSERT 塞多列，避免幾千組配對變成幾千條語句（遠端 Turso 會非常慢）
 const MATCH_INSERT_CHUNK = 100;
+// 每次請求最多帶幾條 INSERT（100 條＝1 萬組配對，約 30 萬個參數）
+const MATCH_STATEMENTS_PER_REQUEST = 100;
 
 export async function setFeatured(
   database: Client,
@@ -390,6 +392,19 @@ export async function setFeatured(
     sql: "UPDATE listings SET is_featured = :featured WHERE id = :id",
     args: { id, featured: featured ? 1 : 0 },
   });
+}
+
+// 長時間純運算（全目錄配對約 20 秒）期間，連線池裡的閒置連線會被 Turso 關掉，
+// 之後第一個請求以 UND_ERR_SOCKET 失敗、第二個就正常（2026-11-04 實測）。
+// 只包整表重建這類可重複執行的寫入。
+export async function retryOnStaleSocket<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (err) {
+    const code = (err as { cause?: { code?: string } } | null)?.cause?.code;
+    if (code !== "UND_ERR_SOCKET") throw err;
+    return await run();
+  }
 }
 
 export async function replaceAllMatches(
@@ -407,7 +422,17 @@ export async function replaceAllMatches(
       args: chunk.flatMap((p) => [p.listingId, p.matchedListingId, p.score]),
     });
   }
-  await database.batch(statements, "write");
+  // 同一個交易裡分多次送出：網站不會讀到「刪光、還沒寫完」的中間狀態，
+  // 單次請求也不會大到被 Turso 斷線（全目錄 21.5 萬組＝2000 多條 INSERT）
+  const tx = await database.transaction("write");
+  try {
+    for (let i = 0; i < statements.length; i += MATCH_STATEMENTS_PER_REQUEST) {
+      await tx.batch(statements.slice(i, i + MATCH_STATEMENTS_PER_REQUEST));
+    }
+    await tx.commit();
+  } finally {
+    tx.close();
+  }
 }
 
 // 回報分類：issue＝問題回報、partnership＝合作邀約（兩種在後台以不同格式顯示）
