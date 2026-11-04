@@ -235,61 +235,65 @@ export function computeMatches(listings: MatchInput[]): MatchPair[] {
     }
   });
 
-  const seen = new Set<string>();
   const pairs: MatchPair[] = [];
+  // 每件商品各自數「和後面每件共享幾個罕見詞」：證據詞必定罕見，
+  // 合格配對至少共享 MIN_DISTINCTIVE_SAME_STUDIO 個，少於這個數的不必細比。
+  // 計數表每件重用、最多 N 筆——舊寫法用全域 Set 去重，組合數隨 N² 長大，
+  // 全目錄 7.8 萬件時約 9600 萬組，超過 Set 上限（2^24）而崩潰。
+  const sharedRare = new Map<number, number>();
 
-  for (const [token, bucket] of index) {
-    if (bucket.length < 2) continue;
-    // 常見詞永遠不算證據，而合格配對至少共享 MIN_DISTINCTIVE_SAME_STUDIO 個罕見詞，
-    // 必定會在某個罕見詞的桶子裡被比到——略過常見詞桶子不會漏配。
-    // 不略過的話，全量回填（約 3 萬件）時常見詞桶子的兩兩組合超過 Set 上限（2^24）而崩潰。
-    if ((docFreq.get(token) ?? 0) > commonCutoff) continue;
-    for (let x = 0; x < bucket.length; x++) {
-      for (let y = x + 1; y < bucket.length; y++) {
-        const a = tokenized[bucket[x]];
-        const b = tokenized[bucket[y]];
-        if (a.distributor === b.distributor) continue;
-        const key = a.id < b.id ? `${a.id}-${b.id}` : `${b.id}-${a.id}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-
-        // 關卡 1：兩邊都有工作室資訊時必須是同一家
-        const bothHaveStudio = a.studio !== null && b.studio !== null;
-        if (bothHaveStudio && !studiosMatch(a.studio!, b.studio!)) continue;
-
-        // 「商品證據」＝罕見、非比例、非工作室名的詞
-        const isEvidence = (token: string, side: typeof a) =>
-          !isScaleToken(token) &&
-          !SERIES_TOKENS.has(token) &&
-          !side.studioTokens.has(token) &&
-          (docFreq.get(token) ?? 0) <= commonCutoff;
-
-        let shared = 0;
-        let distinctive = 0;
-        for (const token of a.tokens) {
-          if (!b.tokenSet.has(token)) continue;
-          shared++;
-          if (isEvidence(token, a) && isEvidence(token, b)) distinctive++; // 關卡 2
-        }
-
-        const required = bothHaveStudio
-          ? MIN_DISTINCTIVE_SAME_STUDIO
-          : MIN_DISTINCTIVE_NO_STUDIO;
-        if (distinctive < required) continue;
-
-        // 關卡 3：覆蓋率——同款的商品名幾乎全部重疊，
-        // 同工作室的不同商品（暴怒小新 vs 江口洋介小新）只會部分重疊
-        const evidenceCount = (side: typeof a) =>
-          side.tokens.filter((t) => isEvidence(t, side)).length;
-        const minEvidence = Math.min(evidenceCount(a), evidenceCount(b));
-        if (minEvidence === 0 || distinctive / minEvidence < MIN_COVERAGE) continue;
-
-        const score = dice(shared, a.tokens.length, b.tokens.length);
-        if (score < MIN_SCORE) continue;
-
-        pairs.push({ listingId: a.id, matchedListingId: b.id, score });
-        pairs.push({ listingId: b.id, matchedListingId: a.id, score });
+  for (let i = 0; i < tokenized.length; i++) {
+    const a = tokenized[i];
+    sharedRare.clear();
+    for (const token of a.tokenSet) {
+      if ((docFreq.get(token) ?? 0) > commonCutoff) continue;
+      const bucket = index.get(token)!;
+      // 桶子依索引遞增排列，只看比自己後面的商品，每組只比一次
+      for (let k = bucket.length - 1; k >= 0 && bucket[k] > i; k--) {
+        sharedRare.set(bucket[k], (sharedRare.get(bucket[k]) ?? 0) + 1);
       }
+    }
+    for (const [j, rareCount] of sharedRare) {
+      if (rareCount < MIN_DISTINCTIVE_SAME_STUDIO) continue;
+      const b = tokenized[j];
+      if (a.distributor === b.distributor) continue;
+
+      // 關卡 1：兩邊都有工作室資訊時必須是同一家
+      const bothHaveStudio = a.studio !== null && b.studio !== null;
+      if (bothHaveStudio && !studiosMatch(a.studio!, b.studio!)) continue;
+
+      // 「商品證據」＝罕見、非比例、非工作室名的詞
+      const isEvidence = (token: string, side: typeof a) =>
+        !isScaleToken(token) &&
+        !SERIES_TOKENS.has(token) &&
+        !side.studioTokens.has(token) &&
+        (docFreq.get(token) ?? 0) <= commonCutoff;
+
+      let shared = 0;
+      let distinctive = 0;
+      for (const token of a.tokens) {
+        if (!b.tokenSet.has(token)) continue;
+        shared++;
+        if (isEvidence(token, a) && isEvidence(token, b)) distinctive++; // 關卡 2
+      }
+
+      const required = bothHaveStudio
+        ? MIN_DISTINCTIVE_SAME_STUDIO
+        : MIN_DISTINCTIVE_NO_STUDIO;
+      if (distinctive < required) continue;
+
+      // 關卡 3：覆蓋率——同款的商品名幾乎全部重疊，
+      // 同工作室的不同商品（暴怒小新 vs 江口洋介小新）只會部分重疊
+      const evidenceCount = (side: typeof a) =>
+        side.tokens.filter((t) => isEvidence(t, side)).length;
+      const minEvidence = Math.min(evidenceCount(a), evidenceCount(b));
+      if (minEvidence === 0 || distinctive / minEvidence < MIN_COVERAGE) continue;
+
+      const score = dice(shared, a.tokens.length, b.tokens.length);
+      if (score < MIN_SCORE) continue;
+
+      pairs.push({ listingId: a.id, matchedListingId: b.id, score });
+      pairs.push({ listingId: b.id, matchedListingId: a.id, score });
     }
   }
 

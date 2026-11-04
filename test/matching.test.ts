@@ -245,3 +245,23 @@ describe("computeMatches — 大量商品（2026-11-02 全量回填崩潰）", (
     expect(pairs.some((p) => p.listingId === 90001 && p.matchedListingId === 90002)).toBe(true);
   }, 60_000);
 });
+
+describe("computeMatches — 罕見詞桶子組合過多（2026-11-04 全目錄 7.8 萬件崩潰）", () => {
+  it("does not overflow when many below-cutoff tokens each cover hundreds of listings", () => {
+    // 常見詞門檻是商品數的 2%，商品越多門檻越高：7.8 萬件時門檻 1558，
+    // 「少女」「悟空」這類詞都在門檻內，跨家候選組合遠超 Set 上限（2^24）。
+    // 3.6 萬件、每件兩個詞、每個詞 720 件（剛好不超過門檻）：跨家組合約 2300 萬組。
+    const shops = ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9"];
+    const corpus = Array.from({ length: 36000 }, (_, i) => ({
+      id: i + 1,
+      distributor: shops[i % 9],
+      name: `ga${i % 50} gb${Math.floor(i / 50) % 50}`,
+    }));
+    corpus.push(
+      { id: 90001, distributor: "toystation", name: "【預購】蒼藍幻影 騎士團長 雕像 X 星辰工作室" },
+      { id: 90002, distributor: "kytoyscollection", name: "【GK預購】星辰工作室 蒼藍幻影 騎士團長 雕像" },
+    );
+    const pairs = computeMatches(corpus);
+    expect(pairs.some((p) => p.listingId === 90001 && p.matchedListingId === 90002)).toBe(true);
+  }, 120_000);
+});
