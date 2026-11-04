@@ -25,6 +25,7 @@ import {
   listBackfillProgress,
   getListingCounts,
   replaceAllMatches,
+  retryOnStaleSocket,
   type Listing,
 } from "../../lib/db/client";
 
@@ -112,6 +113,25 @@ describe("db client", () => {
     // 重建後舊資料消失
     await replaceAllMatches(db, []);
     expect(await getMatchesForListing(db, a.id)).toHaveLength(0);
+  });
+
+  it("replaceAllMatches writes more pairs than one request can carry", async () => {
+    // 全目錄 7.8 萬件配出 21.5 萬組：舊寫法把 2000 多條 INSERT 塞進同一個 batch，
+    // Turso 直接斷線（UND_ERR_SOCKET）。160 件兩兩配對＝25,440 組，跨多個請求。
+    for (let i = 0; i < 160; i++) {
+      await upsertListing(db, makeListing({ name: `商品${i}`, sourceUrl: `https://example.com/p${i}` }));
+    }
+    const ids = (await getAllListings(db)).map((l) => l.id);
+    const pairs = ids.flatMap((a) =>
+      ids.filter((b) => b !== a).map((b) => ({ listingId: a, matchedListingId: b, score: 0.5 })),
+    );
+    await replaceAllMatches(db, pairs);
+    const count = await db.execute("SELECT COUNT(*) AS n FROM listing_matches");
+    expect(Number(count.rows[0].n)).toBe(25_440);
+
+    await replaceAllMatches(db, pairs.slice(0, 10));
+    const after = await db.execute("SELECT COUNT(*) AS n FROM listing_matches");
+    expect(Number(after.rows[0].n)).toBe(10);
   });
 
   it("setManualRating marks the row manual and re-upserts keep the manual rating", async () => {
@@ -337,5 +357,31 @@ describe("db client", () => {
     const rows = (await getAllListings(migrated)).sort((x, y) => x.id - y.id);
     expect(rows[0].contentRating).toBe("adult");
     expect(rows[1].contentRating).toBe("general");
+  });
+});
+
+describe("retryOnStaleSocket", () => {
+  const stale = () => Object.assign(new TypeError("fetch failed"), { cause: { code: "UND_ERR_SOCKET" } });
+
+  it("retries once when the pooled connection was closed during a long computation", async () => {
+    let calls = 0;
+    const result = await retryOnStaleSocket(async () => {
+      calls++;
+      if (calls === 1) throw stale();
+      return "ok";
+    });
+    expect(result).toBe("ok");
+    expect(calls).toBe(2);
+  });
+
+  it("does not retry other errors", async () => {
+    let calls = 0;
+    await expect(
+      retryOnStaleSocket(async () => {
+        calls++;
+        throw new Error("SQLITE_CONSTRAINT");
+      }),
+    ).rejects.toThrow("SQLITE_CONSTRAINT");
+    expect(calls).toBe(1);
   });
 });
