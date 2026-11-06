@@ -1,0 +1,45 @@
+import { revalidateTag, unstable_cache } from "next/cache";
+import {
+  getDb,
+  getComparablePairs,
+  getHomeSections,
+  getListingFacets,
+} from "./db/client";
+import type { ContentRating } from "./matching";
+
+// 首頁區塊與篩選選單計數：資料一天才抓一次，不必每個訪客都重查資料庫。
+// 一小時自動重算；後台審核寫入後呼叫 invalidateListingsCache 立即更新
+export const LISTINGS_TAG = "listings";
+const CACHE_SECONDS = 3600;
+
+// 首頁背景裝飾用的招牌角色（海報型素材不適合當背景，耿鬼棚拍圖融合最好）
+const ICONIC_CHARACTERS = ["耿鬼", "悟空", "魯夫", "可達鴨", "佐助", "皮卡丘"];
+const HOME_PAIRS = 12;
+
+export const getCachedFacets = unstable_cache(
+  async (contentRating: ContentRating) => getListingFacets(await getDb(), contentRating),
+  ["listing-facets"],
+  { revalidate: CACHE_SECONDS, tags: [LISTINGS_TAG] },
+);
+
+export const getCachedHomeSections = unstable_cache(
+  async () => getHomeSections(await getDb(), ICONIC_CHARACTERS),
+  ["home-sections"],
+  { revalidate: CACHE_SECONDS, tags: [LISTINGS_TAG] },
+);
+
+// 價差超過 3 倍多半是「訂金 vs 全額」（toyer 是訂金制）或版本不對等，比了會誤導
+export const getCachedComparablePairs = unstable_cache(
+  async () =>
+    (await getComparablePairs(await getDb(), HOME_PAIRS)).filter(
+      (p) => Math.max(p.a.price, p.b.price) <= Math.min(p.a.price, p.b.price) * 3,
+    ),
+  ["home-pairs"],
+  { revalidate: CACHE_SECONDS, tags: [LISTINGS_TAG] },
+);
+
+// 立即失效（不用 "max" 的「先給舊資料、背景再更新」）：被隱藏或改成成人的商品
+// 不能在首頁精選／最新區塊多留一次
+export function invalidateListingsCache(): void {
+  revalidateTag(LISTINGS_TAG, { expire: 0 });
+}

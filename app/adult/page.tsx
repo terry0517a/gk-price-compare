@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { getDb, getVisibleListings } from "@/lib/db/client";
+import { getDb, queryListingsPage } from "@/lib/db/client";
+import { getCachedFacets } from "@/lib/cached-listings";
+import { listingsSearchString, parseListingsParams } from "@/lib/listings-query";
 import ListingsBrowser from "../listings-browser";
 import ContentGate from "../content-gate";
 import SiteHeader, { PAGE_WIDTH, PAGE_GUTTER } from "../site-header";
@@ -12,9 +14,17 @@ export const metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function AdultPage() {
+interface PageProps {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
+
+export default async function AdultPage({ searchParams }: PageProps) {
+  const query = parseListingsParams(await searchParams, "adult");
   const db = await getDb();
-  const adultListings = await getVisibleListings(db, "adult");
+  const [page, facets] = await Promise.all([
+    queryListingsPage(db, query),
+    getCachedFacets("adult"),
+  ]);
 
   return (
     <>
@@ -40,12 +50,19 @@ export default async function AdultPage() {
           <div className="scan-divider mt-6" />
         </header>
 
-        {adultListings.length === 0 ? (
+        {facets.total === 0 ? (
           <div className="glass rounded-xl p-10 text-center text-slate-400">
             <p className="text-sm">目前沒有被標記為成人向的商品。</p>
           </div>
         ) : (
-          <ListingsBrowser listings={adultListings} />
+          <ListingsBrowser
+            key={listingsSearchString(query)}
+            basePath="/adult"
+            query={query}
+            initialItems={page.items}
+            total={page.total}
+            facets={facets}
+          />
         )}
       </main>
       </ContentGate>

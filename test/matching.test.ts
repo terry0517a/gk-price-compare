@@ -6,7 +6,11 @@ import {
   detectRating,
   similarity,
   computeMatches,
+  seriesRank,
+  seriesRankSql,
+  POPULAR_SERIES,
 } from "../lib/matching";
+import { createClient } from "@libsql/client";
 
 describe("normalizeName", () => {
   it("strips 【…】 marketing prefixes and lowercases", () => {
@@ -264,4 +268,18 @@ describe("computeMatches — 罕見詞桶子組合過多（2026-11-04 全目錄 
     const pairs = computeMatches(corpus);
     expect(pairs.some((p) => p.listingId === 90001 && p.matchedListingId === 90002)).toBe(true);
   }, 120_000);
+});
+
+describe("seriesRankSql", () => {
+  it("matches seriesRank", async () => {
+    const db = createClient({ url: ":memory:" });
+    const { sql, args } = seriesRankSql();
+    for (const series of [...POPULAR_SERIES.slice(0, 3), "不存在的作品", null]) {
+      const result = await db.execute({
+        sql: `SELECT ${sql} AS rank FROM (SELECT ? AS series)`,
+        args: [...args, series],
+      });
+      expect(Number(result.rows[0].rank)).toBe(seriesRank(series));
+    }
+  });
 });

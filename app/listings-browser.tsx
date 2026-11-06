@@ -1,74 +1,65 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import type { ListingSummary, StockStatus } from "@/lib/db/client";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import type { ListingFacets, ListingSummary, ListingsQuery, StockStatus } from "@/lib/db/client";
 import { distributorLabel } from "@/lib/distributors";
+import { listingsSearchString } from "@/lib/listings-query";
 import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
 
-const PAGE_SIZE = 24;
-
+// 篩選、搜尋、排序都由伺服器處理：換條件＝導到新網址重新渲染第一頁，
+// 「載入更多」向 /api/listings 取下一頁接在後面（不再一次拿全部商品）
 export default function ListingsBrowser({
-  listings,
-  initialQ = "",
-  initialSeries = "",
+  basePath,
+  query,
+  initialItems,
+  total,
+  facets,
 }: {
-  listings: ListingSummary[];
-  initialQ?: string;
-  initialSeries?: string;
+  basePath: string;
+  query: ListingsQuery;
+  initialItems: ListingSummary[];
+  total: number;
+  facets: ListingFacets;
 }) {
-  // 搜尋框在全站頂欄（送出後以 ?q= 回到首頁），這裡接手初始值並提供清除
-  const [q, setQ] = useState(initialQ);
-  const [distributor, setDistributor] = useState("");
-  const [stock, setStock] = useState<StockStatus | "">("");
-  const [series, setSeries] = useState(initialSeries);
-  // popular＝維持伺服器給的熱門優先順序；newest＝最新上架
-  const [sort, setSort] = useState<"popular" | "newest">("popular");
-  // 一次只顯示一頁，避免首頁無限長；改任何篩選就回到第一頁
-  const [limit, setLimit] = useState(PAGE_SIZE);
+  const router = useRouter();
+  const [items, setItems] = useState(initialItems);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  // 父層以篩選條件當 key：換條件時元件整個重掛，舊條件「載入更多」晚回來的結果
+  // 只會寫進已卸載的舊元件，不會接到新列表後面
 
-  const distributors = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const l of listings) {
-      counts.set(l.distributor, (counts.get(l.distributor) ?? 0) + 1);
+  const { q, distributor, stock, series, sort } = query;
+  const hasFilter = q !== "" || distributor !== "" || stock !== "" || series !== "";
+  const stockCounts = new Map(facets.stock);
+
+  const navigate = (changes: Partial<ListingsQuery>) => {
+    const next = { ...query, ...changes, offset: 0 };
+    router.push(`${basePath}${listingsSearchString(next)}`, { scroll: false });
+  };
+
+  const loadMore = async () => {
+    const search = listingsSearchString(query);
+    const params = new URLSearchParams(search.slice(1));
+    params.set("rating", query.contentRating);
+    params.set("offset", String(items.length));
+    setLoading(true);
+    setLoadError(false);
+    try {
+      const response = await fetch(`/api/listings?${params}`);
+      if (!response.ok) throw new Error(String(response.status));
+      const page: { items: ListingSummary[] } = await response.json();
+      setItems((current) => {
+        const seen = new Set(current.map((l) => l.id));
+        return [...current, ...page.items.filter((l) => !seen.has(l.id))];
+      });
+    } catch {
+      setLoadError(true);
+    } finally {
+      setLoading(false);
     }
-    return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [listings]);
-
-  const seriesList = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const l of listings) {
-      if (l.series) counts.set(l.series, (counts.get(l.series) ?? 0) + 1);
-    }
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
-  }, [listings]);
-
-  const stockCounts = useMemo(() => {
-    const counts = new Map<StockStatus, number>();
-    for (const l of listings) {
-      counts.set(l.stockStatus, (counts.get(l.stockStatus) ?? 0) + 1);
-    }
-    return counts;
-  }, [listings]);
-
-  const filtered = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    const result = listings.filter((l) => {
-      if (needle && !l.name.toLowerCase().includes(needle)) return false;
-      if (distributor && l.distributor !== distributor) return false;
-      if (stock && l.stockStatus !== stock) return false;
-      if (series && l.series !== series) return false;
-      return true;
-    });
-    if (sort === "newest") {
-      result.sort(
-        (a, b) => new Date(b.scrapedAt).getTime() - new Date(a.scrapedAt).getTime(),
-      );
-    }
-    return result;
-  }, [listings, q, distributor, stock, series, sort]);
-
-  const hasFilter = q.trim() !== "" || distributor !== "" || stock !== "" || series !== "";
+  };
 
   // 卡片上已有庫存標籤與代理商資訊，名稱開頭的【現貨秒發】等行銷前綴只是噪音
   const displayName = (name: string) => name.replace(/^(【[^】]*】\s*)+/, "");
@@ -77,16 +68,13 @@ export default function ListingsBrowser({
     <>
       {/* 工具列：篩選下拉選單＋搜尋中標籤（搜尋框在頂欄） */}
       <section className="mb-6 flex flex-wrap items-center gap-2.5">
-        {q.trim() && (
+        {q && (
           <button
             type="button"
-            onClick={() => {
-              setQ("");
-              setLimit(PAGE_SIZE);
-            }}
+            onClick={() => navigate({ q: "" })}
             className="glass flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm text-sky-300 transition hover:border-sky-400/50"
           >
-            搜尋「{q.trim()}」 <span aria-hidden>✕</span>
+            搜尋「{q}」 <span aria-hidden>✕</span>
           </button>
         )}
         <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:gap-2.5">
@@ -94,13 +82,10 @@ export default function ListingsBrowser({
             aria-label="代理商"
             className="select w-full min-w-0 sm:w-auto"
             value={distributor}
-            onChange={(e) => {
-              setDistributor(e.target.value);
-              setLimit(PAGE_SIZE);
-            }}
+            onChange={(e) => navigate({ distributor: e.target.value })}
           >
             <option value="">代理商</option>
-            {distributors.map(([id, count]) => (
+            {facets.distributors.map(([id, count]) => (
               <option key={id} value={id}>
                 {distributorLabel(id)}（{count}）
               </option>
@@ -110,10 +95,7 @@ export default function ListingsBrowser({
             aria-label="庫存狀態"
             className="select w-full min-w-0 sm:w-auto"
             value={stock}
-            onChange={(e) => {
-              setStock(e.target.value as StockStatus | "");
-              setLimit(PAGE_SIZE);
-            }}
+            onChange={(e) => navigate({ stock: e.target.value as StockStatus | "" })}
           >
             <option value="">狀態</option>
             {(Object.keys(STOCK_LABELS) as StockStatus[]).map((status) => (
@@ -126,13 +108,10 @@ export default function ListingsBrowser({
             aria-label="作品"
             className="select w-full min-w-0 sm:w-auto"
             value={series}
-            onChange={(e) => {
-              setSeries(e.target.value);
-              setLimit(PAGE_SIZE);
-            }}
+            onChange={(e) => navigate({ series: e.target.value })}
           >
             <option value="">作品</option>
-            {seriesList.map(([name, count]) => (
+            {facets.series.map(([name, count]) => (
               <option key={name} value={name}>
                 {name}（{count}）
               </option>
@@ -142,10 +121,7 @@ export default function ListingsBrowser({
             aria-label="排序"
             className="select w-full min-w-0 sm:w-auto"
             value={sort}
-            onChange={(e) => {
-              setSort(e.target.value as "popular" | "newest");
-              setLimit(PAGE_SIZE);
-            }}
+            onChange={(e) => navigate({ sort: e.target.value as ListingsQuery["sort"] })}
           >
             <option value="popular">熱門優先</option>
             <option value="newest">最新上架</option>
@@ -153,18 +129,13 @@ export default function ListingsBrowser({
         </div>
       </section>
 
-      {filtered.length === 0 ? (
+      {items.length === 0 ? (
         <div className="glass rounded-xl p-10 text-center">
           <p className="text-sm text-slate-400">沒有符合條件的商品。</p>
           {hasFilter && (
             <button
               type="button"
-              onClick={() => {
-                setQ("");
-                setDistributor("");
-                setStock("");
-                setSeries("");
-              }}
+              onClick={() => navigate({ q: "", distributor: "", stock: "", series: "" })}
               className="mt-3 text-sm text-sky-400 hover:text-sky-300"
             >
               清除篩選條件
@@ -174,10 +145,10 @@ export default function ListingsBrowser({
       ) : (
         <>
           <p className="mb-3 text-xs text-slate-500">
-            符合 {filtered.length} 件，顯示前 {Math.min(limit, filtered.length)} 件
+            符合 {total} 件，顯示前 {items.length} 件
           </p>
           <ul className="rise-in grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
-            {filtered.slice(0, limit).map((listing) => (
+            {items.map((listing) => (
               <li
                 key={listing.id}
                 className="glass glass-hover group overflow-hidden rounded-xl"
@@ -228,15 +199,17 @@ export default function ListingsBrowser({
               </li>
             ))}
           </ul>
-          {filtered.length > limit && (
+          {total > items.length && (
             <div className="mt-8 text-center">
               <button
                 type="button"
-                onClick={() => setLimit(limit + PAGE_SIZE)}
-                className="glass glass-hover rounded-lg px-8 py-3 text-sm text-slate-200"
+                onClick={loadMore}
+                disabled={loading}
+                className="glass glass-hover rounded-lg px-8 py-3 text-sm text-slate-200 disabled:opacity-60"
               >
-                載入更多（還有 {filtered.length - limit} 件）
+                {loading ? "載入中…" : `載入更多（還有 ${total - items.length} 件）`}
               </button>
+              {loadError && <p className="mt-2 text-xs text-rose-400">載入失敗，請再試一次</p>}
             </div>
           )}
         </>

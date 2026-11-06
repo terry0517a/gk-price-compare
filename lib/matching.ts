@@ -84,6 +84,15 @@ export function seriesRank(series: string | null): number {
   return SERIES_RANK.get(series) ?? POPULAR_SERIES.length;
 }
 
+// seriesRank 的 SQL 版：讓資料庫直接依熱門度排序分頁，結果必須與 JS 版一致
+export function seriesRankSql(column = "series"): { sql: string; args: string[] } {
+  const whens = POPULAR_SERIES.map((_, i) => `WHEN ? THEN ${i}`).join(" ");
+  return {
+    sql: `(CASE WHEN ${column} IS NULL THEN ${POPULAR_SERIES.length + 1} ELSE (CASE ${column} ${whens} ELSE ${POPULAR_SERIES.length} END) END)`,
+    args: [...POPULAR_SERIES],
+  };
+}
+
 const ADULT_KEYWORDS = [
   "色色", "r18", "r-18", "18+", "成人", "矽膠", "可脫", "脫衣",
   "裸", "夜襲", "性感私房", "觸手",
