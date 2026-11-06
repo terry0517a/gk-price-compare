@@ -6,6 +6,7 @@ import {
   type ReviewAction,
 } from "@/lib/db/client";
 import { extractStudio, studioKey } from "@/lib/studio";
+import { invalidateListingsCache } from "@/lib/cached-listings";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +45,7 @@ export async function POST(request: NextRequest) {
       })
       .map((l) => l.id);
     const affected = await applyReviewBatch(db, ids, action);
+    invalidateListingsCache();
     return NextResponse.json({ ok: true, affected });
   }
 
@@ -52,5 +54,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "參數錯誤" }, { status: 400 });
   }
   const affected = await applyReviewBatch(db, [id], action);
+  invalidateListingsCache();
   return NextResponse.json({ ok: true, affected });
 }
