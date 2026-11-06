@@ -26,7 +26,11 @@ import {
   getListingCounts,
   replaceAllMatches,
   retryOnStaleSocket,
+  queryListingsPage,
+  getListingFacets,
+  getHomeSections,
   type Listing,
+  type ListingsQuery,
 } from "../../lib/db/client";
 
 function makeListing(overrides: Partial<Listing> = {}): Listing {
@@ -383,5 +387,160 @@ describe("retryOnStaleSocket", () => {
       }),
     ).rejects.toThrow("SQLITE_CONSTRAINT");
     expect(calls).toBe(1);
+  });
+});
+
+describe("queryListingsPage", () => {
+  let db: Client;
+
+  beforeEach(async () => {
+    db = await createDb(":memory:");
+  });
+
+  const baseQuery = (overrides: Partial<ListingsQuery> = {}): ListingsQuery => ({
+    contentRating: "general",
+    q: "",
+    distributor: "",
+    stock: "",
+    series: "",
+    sort: "popular",
+    offset: 0,
+    limit: 24,
+    ...overrides,
+  });
+
+  it("only returns approved listings of the requested rating", async () => {
+    await upsertListing(db, makeListing({ name: "上架一般" }));
+    await upsertListing(db, makeListing({ name: "待審一般", reviewStatus: "pending" }));
+    await upsertListing(db, makeListing({ name: "上架性感", contentRating: "suggestive" }));
+
+    const page = await queryListingsPage(db, baseQuery());
+    expect(page.total).toBe(1);
+    expect(page.items.map((l) => l.name)).toEqual(["上架一般"]);
+
+    const spicy = await queryListingsPage(db, baseQuery({ contentRating: "suggestive" }));
+    expect(spicy.items.map((l) => l.name)).toEqual(["上架性感"]);
+  });
+
+  it("filters by q, distributor, stock, series together", async () => {
+    await upsertListing(db, makeListing({ name: "悟空 雕像", distributor: "toyer", stockStatus: "in_stock", series: "七龍珠" }));
+    await upsertListing(db, makeListing({ name: "悟空 雕像 二", distributor: "toyer", stockStatus: "sold_out", series: "七龍珠" }));
+    await upsertListing(db, makeListing({ name: "悟空 雕像 三", distributor: "jigk", stockStatus: "in_stock", series: "七龍珠" }));
+    await upsertListing(db, makeListing({ name: "魯夫 雕像", distributor: "toyer", stockStatus: "in_stock", series: "海賊王" }));
+
+    const page = await queryListingsPage(
+      db,
+      baseQuery({ q: "悟空", distributor: "toyer", stock: "in_stock", series: "七龍珠", limit: 1 }),
+    );
+    expect(page.total).toBe(1);
+    expect(page.items.map((l) => l.name)).toEqual(["悟空 雕像"]);
+
+    const byQ = await queryListingsPage(db, baseQuery({ q: "悟空", limit: 1 }));
+    expect(byQ.total).toBe(3);
+    expect(byQ.items).toHaveLength(1);
+  });
+
+  it("escapes LIKE wildcards", async () => {
+    await upsertListing(db, makeListing({ name: "1/4 100% 悟空" }));
+    await upsertListing(db, makeListing({ name: "1/4 1000 悟空" }));
+
+    const percent = await queryListingsPage(db, baseQuery({ q: "100%" }));
+    expect(percent.items.map((l) => l.name)).toEqual(["1/4 100% 悟空"]);
+
+    const underscore = await queryListingsPage(db, baseQuery({ q: "_" }));
+    expect(underscore.total).toBe(0);
+  });
+
+  it("sorts popular by featured, series rank, price desc", async () => {
+    await upsertListing(db, makeListing({ name: "高價冷門", price: 99999, series: null }));
+    await upsertListing(db, makeListing({ name: "七龍珠低價", price: 100, series: "七龍珠" }));
+    await upsertListing(db, makeListing({ name: "海賊王低價", price: 100, series: "海賊王" }));
+    await upsertListing(db, makeListing({ name: "海賊王高價", price: 5000, series: "海賊王" }));
+    await upsertListing(db, makeListing({ name: "精選冷門", price: 1, series: null, isFeatured: true }));
+
+    const page = await queryListingsPage(db, baseQuery());
+    expect(page.items.map((l) => l.name)).toEqual([
+      "精選冷門",
+      "海賊王高價",
+      "海賊王低價",
+      "七龍珠低價",
+      "高價冷門",
+    ]);
+
+    const newest = await queryListingsPage(db, baseQuery({ sort: "newest" }));
+    expect(newest.items).toHaveLength(5);
+  });
+
+  it("sorts newest by scrapedAt desc", async () => {
+    await upsertListing(db, makeListing({ name: "舊", scrapedAt: "2026-10-01T00:00:00.000Z" }));
+    await upsertListing(db, makeListing({ name: "新", scrapedAt: "2026-11-01T00:00:00.000Z" }));
+    const page = await queryListingsPage(db, baseQuery({ sort: "newest" }));
+    expect(page.items.map((l) => l.name)).toEqual(["新", "舊"]);
+  });
+
+  it("paginates without duplicates on ties", async () => {
+    for (let i = 0; i < 30; i++) {
+      await upsertListing(db, makeListing({ name: `同價 ${i}`, price: 500, series: "海賊王" }));
+    }
+    const first = await queryListingsPage(db, baseQuery({ offset: 0 }));
+    const second = await queryListingsPage(db, baseQuery({ offset: 24 }));
+    const ids = [...first.items, ...second.items].map((l) => l.id);
+    expect(first.items).toHaveLength(24);
+    expect(second.items).toHaveLength(6);
+    expect(new Set(ids).size).toBe(30);
+    expect(first.total).toBe(30);
+  });
+});
+
+describe("getListingFacets", () => {
+  it("counts per distributor/stock/series and returns lastScrapedAt", async () => {
+    const db = await createDb(":memory:");
+    await upsertListing(db, makeListing({ distributor: "toyer", stockStatus: "in_stock", series: "海賊王", scrapedAt: "2026-11-01T00:00:00.000Z" }));
+    await upsertListing(db, makeListing({ distributor: "toyer", stockStatus: "preorder", series: "海賊王", scrapedAt: "2026-11-03T00:00:00.000Z" }));
+    await upsertListing(db, makeListing({ distributor: "jigk", stockStatus: "in_stock", series: "七龍珠", scrapedAt: "2026-11-02T00:00:00.000Z" }));
+    await upsertListing(db, makeListing({ distributor: "jigk", stockStatus: "in_stock", series: null }));
+    // 待審與其他分級不計入
+    await upsertListing(db, makeListing({ distributor: "toyer", reviewStatus: "pending", scrapedAt: "2026-12-01T00:00:00.000Z" }));
+    await upsertListing(db, makeListing({ distributor: "toyer", contentRating: "adult" }));
+
+    const facets = await getListingFacets(db, "general");
+    expect(facets.total).toBe(4);
+    expect(facets.lastScrapedAt).toBe("2026-11-03T00:00:00.000Z");
+    expect(facets.distributors).toEqual([["jigk", 2], ["toyer", 2]]);
+    expect(new Map(facets.stock)).toEqual(new Map([["in_stock", 3], ["preorder", 1]]));
+    expect(facets.series).toEqual([["海賊王", 2], ["七龍珠", 1]]);
+  });
+});
+
+describe("getHomeSections", () => {
+  it("returns at most 12 featured and 12 newest and one backdrop per character with image", async () => {
+    const db = await createDb(":memory:");
+    for (let i = 0; i < 14; i++) {
+      await upsertListing(db, makeListing({ name: `精選 ${i}`, isFeatured: true }));
+    }
+    await upsertListing(db, makeListing({ name: "最新 耿鬼", imageUrl: "https://img/a.jpg", scrapedAt: "2026-12-01T00:00:00.000Z" }));
+    await upsertListing(db, makeListing({ name: "耿鬼 第二件", imageUrl: "https://img/b.jpg" }));
+    await upsertListing(db, makeListing({ name: "悟空 無圖", imageUrl: null }));
+    await upsertListing(db, makeListing({ name: "魯夫", imageUrl: "https://img/c.jpg" }));
+    await upsertListing(db, makeListing({ name: "待審 佐助", imageUrl: "https://img/d.jpg", reviewStatus: "pending" }));
+
+    const sections = await getHomeSections(db, ["耿鬼", "悟空", "佐助", "魯夫"]);
+    expect(sections.featured).toHaveLength(12);
+    expect(sections.featured.every((l) => l.isFeatured)).toBe(true);
+    expect(sections.newest).toHaveLength(12);
+    expect(sections.newest[0].name).toBe("最新 耿鬼");
+    expect(sections.backdropImages).toHaveLength(2);
+    expect(sections.backdropImages[1]).toBe("https://img/c.jpg");
+    expect(["https://img/a.jpg", "https://img/b.jpg"]).toContain(sections.backdropImages[0]);
+  });
+});
+
+describe("visible listings index", () => {
+  it("is created on new databases", async () => {
+    const db = await createDb(":memory:");
+    const result = await db.execute(
+      "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_listings_visible'",
+    );
+    expect(result.rows).toHaveLength(1);
   });
 });

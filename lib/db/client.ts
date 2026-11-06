@@ -1,7 +1,7 @@
 import { createClient, type Client } from "@libsql/client";
 import fs from "node:fs";
 import path from "node:path";
-import type { ContentRating } from "../matching";
+import { seriesRankSql, type ContentRating } from "../matching";
 import type { ProductVariant } from "../scrapers/types";
 import { SCHEMA_SQL } from "./schema";
 
@@ -81,6 +81,11 @@ async function migrate(client: Client): Promise<void> {
       "ALTER TABLE listings ADD COLUMN review_status TEXT NOT NULL DEFAULT 'approved'",
     );
   }
+  // 公開列表一律以「已審核＋分級」篩選：沒有這個索引，每次查詢都要掃過整張表（含待審數萬列）。
+  // 放在補欄位之後而不是 SCHEMA_SQL：舊資料庫要先補上 review_status 等欄位才能建索引
+  await client.execute(
+    "CREATE INDEX IF NOT EXISTS idx_listings_visible ON listings (review_status, content_rating, scraped_at)",
+  );
 }
 
 export async function createDb(url: string, authToken?: string): Promise<Client> {
@@ -238,6 +243,172 @@ export async function getVisibleListings(
     const { description: _omitted, ...summary } = rowToListing({ ...row, description: null });
     return summary;
   });
+}
+
+function rowToSummary(raw: unknown): ListingSummary {
+  const row = raw as Record<string, unknown>;
+  const { description: _omitted, ...summary } = rowToListing({ ...row, description: null });
+  return summary;
+}
+
+// 「熱門優先」＝精選置頂 → 熱門作品 → 高價；最後補 id 讓同分商品順序固定，翻頁才不會重複或漏掉
+function popularOrder(): { sql: string; args: string[] } {
+  const rank = seriesRankSql();
+  return { sql: `is_featured DESC, ${rank.sql} ASC, price DESC, id DESC`, args: rank.args };
+}
+
+export type ListingSort = "popular" | "newest";
+
+export interface ListingsQuery {
+  contentRating: ContentRating;
+  q: string;
+  distributor: string;
+  stock: StockStatus | "";
+  series: string;
+  sort: ListingSort;
+  offset: number;
+  limit: number;
+}
+
+// 搜尋字裡的 % _ \ 要當字面比對（例如「1/4 100%」），不能變成萬用字元
+function likeContains(text: string): string {
+  return `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
+
+// 列表分頁：篩選、排序、分頁都交給資料庫，瀏覽器每次只拿一頁
+// （原本整包送出全部商品，4 萬件時約 27 MB）
+export async function queryListingsPage(
+  database: Client,
+  query: ListingsQuery,
+): Promise<{ items: ListingSummary[]; total: number }> {
+  const where = ["review_status = 'approved'", "content_rating = ?"];
+  const whereArgs: (string | number)[] = [query.contentRating];
+  if (query.q) {
+    where.push("name LIKE ? ESCAPE '\\'");
+    whereArgs.push(likeContains(query.q));
+  }
+  if (query.distributor) {
+    where.push("distributor = ?");
+    whereArgs.push(query.distributor);
+  }
+  if (query.stock) {
+    where.push("stock_status = ?");
+    whereArgs.push(query.stock);
+  }
+  if (query.series) {
+    where.push("series = ?");
+    whereArgs.push(query.series);
+  }
+  const whereSql = where.join(" AND ");
+  const order =
+    query.sort === "newest"
+      ? { sql: "scraped_at DESC, id DESC", args: [] as string[] }
+      : popularOrder();
+
+  const [page, count] = await database.batch(
+    [
+      {
+        sql: `SELECT ${SUMMARY_COLUMNS} FROM listings WHERE ${whereSql}
+              ORDER BY ${order.sql} LIMIT ? OFFSET ?`,
+        args: [...whereArgs, ...order.args, query.limit, query.offset],
+      },
+      { sql: `SELECT COUNT(*) AS n FROM listings WHERE ${whereSql}`, args: whereArgs },
+    ],
+    "read",
+  );
+  return { items: page.rows.map(rowToSummary), total: Number(count.rows[0].n) };
+}
+
+// 篩選選單的選項與件數（原本由瀏覽器拿全部商品現算）
+export interface ListingFacets {
+  total: number;
+  lastScrapedAt: string | null;
+  distributors: [string, number][];
+  stock: [StockStatus, number][];
+  series: [string, number][];
+}
+
+export async function getListingFacets(
+  database: Client,
+  contentRating: ContentRating,
+): Promise<ListingFacets> {
+  const visible = "review_status = 'approved' AND content_rating = ?";
+  const [summary, distributors, stock, series] = await database.batch(
+    [
+      { sql: `SELECT COUNT(*) AS n, MAX(scraped_at) AS last FROM listings WHERE ${visible}`, args: [contentRating] },
+      { sql: `SELECT distributor AS k, COUNT(*) AS n FROM listings WHERE ${visible} GROUP BY distributor ORDER BY distributor`, args: [contentRating] },
+      { sql: `SELECT stock_status AS k, COUNT(*) AS n FROM listings WHERE ${visible} GROUP BY stock_status`, args: [contentRating] },
+      { sql: `SELECT series AS k, COUNT(*) AS n FROM listings WHERE ${visible} AND series IS NOT NULL GROUP BY series ORDER BY n DESC, series`, args: [contentRating] },
+    ],
+    "read",
+  );
+  const pairs = <K extends string>(rows: typeof distributors.rows) =>
+    rows.map((row) => [String(row.k) as K, Number(row.n)] as [K, number]);
+  const last = summary.rows[0].last;
+  return {
+    total: Number(summary.rows[0].n),
+    lastScrapedAt: last === null || last === undefined ? null : String(last),
+    distributors: pairs(distributors.rows),
+    stock: pairs<StockStatus>(stock.rows),
+    series: pairs(series.rows),
+  };
+}
+
+// 首頁區塊（精選、最新、背景圖）：各自只取幾件，不再為了這幾件載入全部商品
+export interface HomeSections {
+  featured: ListingSummary[];
+  newest: ListingSummary[];
+  backdropImages: string[];
+}
+
+const HOME_SECTION_SIZE = 12;
+const BACKDROP_COUNT = 2;
+
+export async function getHomeSections(
+  database: Client,
+  iconicCharacters: string[],
+): Promise<HomeSections> {
+  const visible = "review_status = 'approved' AND content_rating = 'general'";
+  const order = popularOrder();
+  const [featured, newest, ...candidates] = await database.batch(
+    [
+      {
+        sql: `SELECT ${SUMMARY_COLUMNS} FROM listings WHERE ${visible} AND is_featured = 1
+              ORDER BY ${order.sql} LIMIT ${HOME_SECTION_SIZE}`,
+        args: order.args,
+      },
+      {
+        sql: `SELECT ${SUMMARY_COLUMNS} FROM listings WHERE ${visible}
+              ORDER BY scraped_at DESC, id DESC LIMIT ${HOME_SECTION_SIZE}`,
+        args: [],
+      },
+      // 每個角色多取幾件備用：同一件商品名稱含兩個角色時，不能重複當背景
+      ...iconicCharacters.map((character) => ({
+        sql: `SELECT id, image_url AS imageUrl FROM listings
+              WHERE ${visible} AND image_url IS NOT NULL AND name LIKE ? ESCAPE '\\'
+              ORDER BY ${order.sql} LIMIT ${BACKDROP_COUNT + 1}`,
+        args: [likeContains(character), ...order.args],
+      })),
+    ],
+    "read",
+  );
+
+  const backdropImages: string[] = [];
+  const usedIds = new Set<number>();
+  for (const result of candidates) {
+    const pick = result.rows.find((row) => !usedIds.has(Number(row.id)));
+    if (pick) {
+      usedIds.add(Number(pick.id));
+      backdropImages.push(String(pick.imageUrl));
+    }
+    if (backdropImages.length === BACKDROP_COUNT) break;
+  }
+
+  return {
+    featured: featured.rows.map(rowToSummary),
+    newest: newest.rows.map(rowToSummary),
+    backdropImages,
+  };
 }
 
 // 審核佇列專用：只取待審列、只取畫面需要的欄位。
