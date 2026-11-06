@@ -1,12 +1,12 @@
 import Link from "next/link";
+import { getDb, queryListingsPage, type ListingSummary } from "@/lib/db/client";
 import {
-  getDb,
-  getVisibleListings,
-  getComparablePairs,
-  type ListingSummary,
-} from "@/lib/db/client";
+  getCachedComparablePairs,
+  getCachedFacets,
+  getCachedHomeSections,
+} from "@/lib/cached-listings";
+import { listingsSearchString, parseListingsParams } from "@/lib/listings-query";
 import { DISTRIBUTOR_INFO, distributorLabel } from "@/lib/distributors";
-import { seriesRank } from "@/lib/matching";
 import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
 import ListingsBrowser from "../listings-browser";
 import HeroBackdrop from "../hero-backdrop";
@@ -60,58 +60,33 @@ function SectionHead({ overline, title, note }: { overline: string; title: strin
 }
 
 interface PageProps {
-  searchParams: Promise<{ q?: string; series?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
 
 export default async function HomePage({ searchParams }: PageProps) {
-  const { q = "", series: seriesParam = "" } = await searchParams;
+  const query = parseListingsParams(await searchParams, "general");
   const db = await getDb();
-  // 首頁只顯示「已審核的一般分級」——在 SQL 就篩掉，不把整張表載進記憶體
-  const visible = (await getVisibleListings(db, "general")).sort(
-    (a, b) =>
-      Number(b.isFeatured) - Number(a.isFeatured) ||
-      seriesRank(a.series) - seriesRank(b.series) ||
-      b.price - a.price,
-  );
+  // 首頁區塊與選單計數走一小時快取；列表只查當前這一頁
+  const [page, facets, sections, pairs] = await Promise.all([
+    queryListingsPage(db, query),
+    getCachedFacets("general"),
+    getCachedHomeSections(),
+    getCachedComparablePairs(),
+  ]);
+  const { featured, newest, backdropImages } = sections;
+  const seriesParam = query.series;
 
-  const searching = q.trim() !== "" || seriesParam !== "";
+  const searching = query.q !== "" || seriesParam !== "";
 
   // 作品快速入口（依商品數排序，取前 10）
-  const seriesCounts = new Map<string, number>();
-  for (const l of visible) {
-    if (l.series) seriesCounts.set(l.series, (seriesCounts.get(l.series) ?? 0) + 1);
-  }
-  const topSeries = [...seriesCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
+  const topSeries = facets.series.slice(0, 10);
 
-  const featured = visible.filter((l) => l.isFeatured).slice(0, 12);
-  const newest = [...visible]
-    .sort((a, b) => new Date(b.scrapedAt).getTime() - new Date(a.scrapedAt).getTime())
-    .slice(0, 12);
-  // 公開比價：SQL 已限定「已審核的一般分級」並取分數最高的若干組。
-  // 價差超過 3 倍多半是「訂金 vs 全額」（toyer 是訂金制）或版本不對等，比了會誤導
-  const pairs = (await getComparablePairs(db, 12)).filter(
-    (p) => Math.max(p.a.price, p.b.price) <= Math.min(p.a.price, p.b.price) * 3,
-  );
-
-  const lastUpdated = visible.length
-    ? new Date(Math.max(...visible.map((l) => new Date(l.scrapedAt).getTime()))).toLocaleString(
-        "zh-TW",
-        { dateStyle: "short", timeStyle: "short" },
-      )
+  const lastUpdated = facets.lastScrapedAt
+    ? new Date(facets.lastScrapedAt).toLocaleString("zh-TW", {
+        dateStyle: "short",
+        timeStyle: "short",
+      })
     : "—";
-
-  // 背景裝飾用的 GK 雕像圖：招牌角色關鍵字（海報型素材不適合當背景，耿鬼棚拍圖融合最好）
-  const ICONIC_CHARACTERS = ["耿鬼", "悟空", "魯夫", "可達鴨", "佐助", "皮卡丘"];
-  const backdropImages: string[] = [];
-  const usedIds = new Set<number>();
-  for (const character of ICONIC_CHARACTERS) {
-    const pick = visible.find((l) => l.imageUrl && !usedIds.has(l.id) && l.name.includes(character));
-    if (pick?.imageUrl) {
-      usedIds.add(pick.id);
-      backdropImages.push(pick.imageUrl);
-    }
-    if (backdropImages.length === 2) break;
-  }
 
   return (
     // 背景層掛在整頁的外框上，才會橫跨整個視窗（原本掛在 1280 的欄位內，寬螢幕右側會被切齊）
@@ -126,7 +101,7 @@ export default async function HomePage({ searchParams }: PageProps) {
           一站掌握 GK 雕像全代理商價格與庫存
         </h1>
         <p className="mt-2 text-xs text-slate-500">
-          追蹤 {visible.length} 件商品 · {Object.keys(DISTRIBUTOR_INFO).length} 家代理商 ·{" "}
+          追蹤 {facets.total} 件商品 · {Object.keys(DISTRIBUTOR_INFO).length} 家代理商 ·{" "}
           <span className="live-dot mx-0.5 align-middle" /> 最後掃描 {lastUpdated}
         </p>
 
@@ -215,14 +190,21 @@ export default async function HomePage({ searchParams }: PageProps) {
       {/* 全部商品 */}
       <section>
         <SectionHead overline="Catalog" title={searching ? "搜尋結果" : "全部商品"} />
-        {visible.length === 0 ? (
+        {facets.total === 0 ? (
           <div className="glass rounded-xl p-10 text-center text-slate-400">
             <p className="text-sm">
               目前沒有資料，請先訪問 <code className="text-sky-400">/api/scrape</code> 觸發抓取。
             </p>
           </div>
         ) : (
-          <ListingsBrowser listings={visible} initialQ={q} initialSeries={seriesParam} />
+          <ListingsBrowser
+            key={listingsSearchString(query)}
+            basePath="/"
+            query={query}
+            initialItems={page.items}
+            total={page.total}
+            facets={facets}
+          />
         )}
       </section>
 

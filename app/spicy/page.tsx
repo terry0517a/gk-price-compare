@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { getDb, getVisibleListings } from "@/lib/db/client";
+import { getDb, queryListingsPage } from "@/lib/db/client";
+import { getCachedFacets } from "@/lib/cached-listings";
+import { listingsSearchString, parseListingsParams } from "@/lib/listings-query";
 import ListingsBrowser from "../listings-browser";
 import ContentGate from "../content-gate";
 import SiteHeader, { PAGE_WIDTH, PAGE_GUTTER } from "../site-header";
@@ -11,9 +13,17 @@ export const metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function SpicyPage() {
+interface PageProps {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
+
+export default async function SpicyPage({ searchParams }: PageProps) {
+  const query = parseListingsParams(await searchParams, "suggestive");
   const db = await getDb();
-  const spicyListings = await getVisibleListings(db, "suggestive");
+  const [page, facets] = await Promise.all([
+    queryListingsPage(db, query),
+    getCachedFacets("suggestive"),
+  ]);
 
   return (
     <>
@@ -39,12 +49,19 @@ export default async function SpicyPage() {
           <div className="scan-divider mt-6" />
         </header>
 
-        {spicyListings.length === 0 ? (
+        {facets.total === 0 ? (
           <div className="glass rounded-xl p-10 text-center text-slate-400">
             <p className="text-sm">目前沒有被標記為性感系的商品。</p>
           </div>
         ) : (
-          <ListingsBrowser listings={spicyListings} />
+          <ListingsBrowser
+            key={listingsSearchString(query)}
+            basePath="/spicy"
+            query={query}
+            initialItems={page.items}
+            total={page.total}
+            facets={facets}
+          />
         )}
       </main>
       </ContentGate>
