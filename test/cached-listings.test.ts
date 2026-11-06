@@ -22,10 +22,10 @@ const side = (id: number, price: number) => ({ id, price });
 describe("cached listings", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("invalidateListingsCache revalidates the listings tag with the max profile", () => {
+  it("invalidateListingsCache expires the listings tag immediately", () => {
     invalidateListingsCache();
     expect(LISTINGS_TAG).toBe("listings");
-    expect(revalidateTag).toHaveBeenCalledWith("listings", "max");
+    expect(revalidateTag).toHaveBeenCalledWith("listings", { expire: 0 });
   });
 
   it("getCachedComparablePairs drops pairs whose prices differ more than 3x", async () => {

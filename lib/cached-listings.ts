@@ -38,6 +38,8 @@ export const getCachedComparablePairs = unstable_cache(
   { revalidate: CACHE_SECONDS, tags: [LISTINGS_TAG] },
 );
 
+// 立即失效（不用 "max" 的「先給舊資料、背景再更新」）：被隱藏或改成成人的商品
+// 不能在首頁精選／最新區塊多留一次
 export function invalidateListingsCache(): void {
-  revalidateTag(LISTINGS_TAG, "max");
+  revalidateTag(LISTINGS_TAG, { expire: 0 });
 }
