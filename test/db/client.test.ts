@@ -26,6 +26,7 @@ import {
   getListingCounts,
   replaceAllMatches,
   retryOnStaleSocket,
+  ensureSchema,
   queryListingsPage,
   getListingFacets,
   getHomeSections,
@@ -136,6 +137,46 @@ describe("db client", () => {
     await replaceAllMatches(db, pairs.slice(0, 10));
     const after = await db.execute("SELECT COUNT(*) AS n FROM listing_matches");
     expect(Number(after.rows[0].n)).toBe(10);
+  });
+
+  it("replaceAllMatches only writes pairs that were added, removed or re-scored", async () => {
+    // 2026-11-08 Turso 免費額度用完：每次「全刪再全寫」22 萬組＝每天約 88 萬列寫入
+    for (let i = 0; i < 4; i++) {
+      await upsertListing(db, makeListing({ name: `配對${i}`, sourceUrl: `https://example.com/d${i}` }));
+    }
+    const [a, b, c, d] = (await getAllListings(db)).map((l) => l.id).sort((x, y) => x - y);
+    const first = [
+      { listingId: a, matchedListingId: b, score: 0.8 },
+      { listingId: b, matchedListingId: a, score: 0.8 },
+      { listingId: c, matchedListingId: d, score: 0.6 },
+    ];
+    expect(await replaceAllMatches(db, first)).toEqual({ written: 3, deleted: 0 });
+    expect(await replaceAllMatches(db, first)).toEqual({ written: 0, deleted: 0 });
+
+    const second = [
+      { listingId: a, matchedListingId: b, score: 0.9 },
+      { listingId: b, matchedListingId: a, score: 0.8 },
+      { listingId: d, matchedListingId: c, score: 0.6 },
+    ];
+    expect(await replaceAllMatches(db, second)).toEqual({ written: 2, deleted: 1 });
+    const rows = await db.execute(
+      "SELECT listing_id, matched_listing_id, score FROM listing_matches ORDER BY listing_id, matched_listing_id",
+    );
+    expect(rows.rows.map((r) => [Number(r.listing_id), Number(r.matched_listing_id), Number(r.score)])).toEqual(
+      [[a, b, 0.9], [b, a, 0.8], [d, c, 0.6]].sort((x, y) => x[0] - y[0] || x[1] - y[1]),
+    );
+  });
+
+  it("replaceAllMatches ignores floating-point noise in scores", async () => {
+    // 正式庫實測：同一組配對重算後分數只差 1e-16，不該算成變動（一次就多寫 1.3 萬列）
+    await upsertListing(db, makeListing({ name: "甲", sourceUrl: "https://example.com/f1" }));
+    await upsertListing(db, makeListing({ name: "乙", sourceUrl: "https://example.com/f2" }));
+    const [a, b] = (await getAllListings(db)).map((l) => l.id);
+    await replaceAllMatches(db, [{ listingId: a, matchedListingId: b, score: 0.1 + 0.2 }]);
+    expect(await replaceAllMatches(db, [{ listingId: a, matchedListingId: b, score: 0.3 }])).toEqual({
+      written: 0,
+      deleted: 0,
+    });
   });
 
   it("setManualRating marks the row manual and re-upserts keep the manual rating", async () => {
@@ -378,6 +419,18 @@ describe("retryOnStaleSocket", () => {
     expect(calls).toBe(2);
   });
 
+  it.each(["EPIPE", "ECONNRESET"])("also retries when the dead connection surfaces as %s", async (code) => {
+    // 2026-11-09 對正式庫實測：配對算完後第一個請求以 write EPIPE 失敗
+    let calls = 0;
+    const result = await retryOnStaleSocket(async () => {
+      calls++;
+      if (calls === 1) throw Object.assign(new TypeError("fetch failed"), { cause: { code } });
+      return "ok";
+    });
+    expect(result).toBe("ok");
+    expect(calls).toBe(2);
+  });
+
   it("does not retry other errors", async () => {
     let calls = 0;
     await expect(
@@ -542,5 +595,51 @@ describe("visible listings index", () => {
       "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_listings_visible'",
     );
     expect(result.rows).toHaveLength(1);
+  });
+});
+
+describe("ensureSchema when Turso blocks writes", () => {
+  const blocked = Object.assign(new Error("BLOCKED: Operation was blocked: SQL write operations are forbidden"), {
+    code: "BLOCKED",
+  });
+  // 只放行讀取：模擬額度用完時連 CREATE TABLE IF NOT EXISTS 都被擋
+  function readOnly(real: Client): Client {
+    const isRead = (sql: string) => /^\s*(SELECT|PRAGMA)/i.test(sql);
+    return new Proxy(real, {
+      get(target, prop) {
+        if (prop === "executeMultiple") return async () => { throw blocked; };
+        if (prop === "execute") {
+          return async (stmt: string | { sql: string }) => {
+            const sql = typeof stmt === "string" ? stmt : stmt.sql;
+            if (!isRead(sql)) throw blocked;
+            return target.execute(stmt as string);
+          };
+        }
+        return Reflect.get(target, prop);
+      },
+    });
+  }
+
+  it("keeps serving reads when the schema already exists", async () => {
+    const real = await createDb(":memory:");
+    await upsertListing(real, makeListing({ name: "既有商品" }));
+    await expect(ensureSchema(readOnly(real))).resolves.toBeUndefined();
+    expect(await getAllListings(real)).toHaveLength(1);
+  });
+
+  it("still fails when the database has no tables yet", async () => {
+    const empty = createClient({ url: ":memory:" });
+    await expect(ensureSchema(readOnly(empty))).rejects.toThrow(/BLOCKED/);
+  });
+
+  it("does not swallow other errors", async () => {
+    const real = await createDb(":memory:");
+    const broken = new Proxy(real, {
+      get(target, prop) {
+        if (prop === "executeMultiple") return async () => { throw new Error("network down"); };
+        return Reflect.get(target, prop);
+      },
+    });
+    await expect(ensureSchema(broken)).rejects.toThrow(/network down/);
   });
 });

@@ -95,9 +95,24 @@ export async function createDb(url: string, authToken?: string): Promise<Client>
   }
 
   const client = createClient({ url, authToken });
-  await client.executeMultiple(SCHEMA_SQL);
-  await migrate(client);
+  await ensureSchema(client);
   return client;
+}
+
+// Turso 免費額度用完時一切寫入都被擋，連 CREATE TABLE IF NOT EXISTS 也是（2026-11-08 實測）：
+// 資料表已存在就略過建表、照常提供讀取，否則網站每次冷啟動都直接失敗
+export async function ensureSchema(client: Client): Promise<void> {
+  try {
+    await client.executeMultiple(SCHEMA_SQL);
+    await migrate(client);
+  } catch (err) {
+    if ((err as { code?: string } | null)?.code !== "BLOCKED") throw err;
+    const existing = await client.execute(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'listings'",
+    );
+    if (existing.rows.length === 0) throw err;
+    console.warn("資料庫寫入被擋（額度用完），略過建表與升級，以唯讀模式繼續");
+  }
 }
 
 let defaultDb: Promise<Client> | null = null;
@@ -572,8 +587,9 @@ export async function retryOnStaleSocket<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (err) {
+    // 同一種「連線已死」也可能以 EPIPE／ECONNRESET 出現（2026-11-09 實測）
     const code = (err as { cause?: { code?: string } } | null)?.cause?.code;
-    if (code !== "UND_ERR_SOCKET") throw err;
+    if (!["UND_ERR_SOCKET", "EPIPE", "ECONNRESET"].includes(code ?? "")) throw err;
     return await run();
   }
 }
@@ -581,20 +597,53 @@ export async function retryOnStaleSocket<T>(run: () => Promise<T>): Promise<T> {
 export async function replaceAllMatches(
   database: Client,
   pairs: { listingId: number; matchedListingId: number; score: number }[],
-): Promise<void> {
-  const statements: { sql: string; args: (number | string)[] }[] = [
-    { sql: "DELETE FROM listing_matches", args: [] },
-  ];
-  for (let i = 0; i < pairs.length; i += MATCH_INSERT_CHUNK) {
-    const chunk = pairs.slice(i, i + MATCH_INSERT_CHUNK);
+): Promise<{ written: number; deleted: number }> {
+  // 只寫差異：每次全刪再全寫 22 萬組＝每天約 88 萬列寫入，2026-11-08 把 Turso 免費額度用完。
+  // 讀取額度大得多，先整表讀回來比對
+  const key = (a: number, b: number) => `${a}:${b}`;
+  const existing = new Map<string, number>();
+  const current = await database.execute(
+    "SELECT listing_id, matched_listing_id, score FROM listing_matches",
+  );
+  for (const row of current.rows) {
+    existing.set(key(Number(row.listing_id), Number(row.matched_listing_id)), Number(row.score));
+  }
+
+  // 同一組重複出現時以最後一筆為準（與舊的 INSERT OR REPLACE 行為相同）
+  const wanted = new Map<string, (typeof pairs)[number]>();
+  for (const p of pairs) wanted.set(key(p.listingId, p.matchedListingId), p);
+  // 分數重算常有 1e-16 的浮點誤差，不算變動
+  const toWrite = [...wanted]
+    .filter(([k, p]) => {
+      const prev = existing.get(k);
+      return prev === undefined || Math.abs(prev - p.score) > 1e-9;
+    })
+    .map(([, p]) => p);
+  const toDelete = [...existing.keys()]
+    .filter((k) => !wanted.has(k))
+    .map((k) => k.split(":").map(Number) as [number, number]);
+
+  const statements: { sql: string; args: (number | string)[] }[] = [];
+  for (let i = 0; i < toDelete.length; i += MATCH_INSERT_CHUNK) {
+    const chunk = toDelete.slice(i, i + MATCH_INSERT_CHUNK);
+    statements.push({
+      sql: `DELETE FROM listing_matches WHERE (listing_id, matched_listing_id)
+            IN (VALUES ${chunk.map(() => "(?, ?)").join(", ")})`,
+      args: chunk.flat(),
+    });
+  }
+  for (let i = 0; i < toWrite.length; i += MATCH_INSERT_CHUNK) {
+    const chunk = toWrite.slice(i, i + MATCH_INSERT_CHUNK);
     statements.push({
       sql: `INSERT OR REPLACE INTO listing_matches (listing_id, matched_listing_id, score)
             VALUES ${chunk.map(() => "(?, ?, ?)").join(", ")}`,
       args: chunk.flatMap((p) => [p.listingId, p.matchedListingId, p.score]),
     });
   }
-  // 同一個交易裡分多次送出：網站不會讀到「刪光、還沒寫完」的中間狀態，
-  // 單次請求也不會大到被 Turso 斷線（全目錄 21.5 萬組＝2000 多條 INSERT）
+  if (statements.length === 0) return { written: 0, deleted: 0 };
+
+  // 同一個交易裡分多次送出：網站不會讀到寫到一半的中間狀態，
+  // 單次請求也不會大到被 Turso 斷線（首次建立全目錄 21.5 萬組＝2000 多條 INSERT）
   const tx = await database.transaction("write");
   try {
     for (let i = 0; i < statements.length; i += MATCH_STATEMENTS_PER_REQUEST) {
@@ -604,6 +653,7 @@ export async function replaceAllMatches(
   } finally {
     tx.close();
   }
+  return { written: toWrite.length, deleted: toDelete.length };
 }
 
 // 回報分類：issue＝問題回報、partnership＝合作邀約（兩種在後台以不同格式顯示）
