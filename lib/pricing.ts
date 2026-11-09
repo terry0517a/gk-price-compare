@@ -1,0 +1,94 @@
+import type { ProductVariant } from "./scrapers/types";
+
+// 版本付款類型：比價只能用全款價，訂金永遠不跟全款比（2026-11-06 使用者指示）
+export type PaymentKind = "deposit" | "full" | "balance" | "unspecified";
+
+// 店家會寫成「全 款」「全˙款」：比對前先去掉空白與間隔號；錯字「全塊／全砍／全欵／全蒯」也是全款
+function compact(label: string): string {
+  return label.replace(/[\s˙・·．]/g, "");
+}
+
+// 依序判斷、第一個符合者勝出：「小比例訂金｜全款17744」是訂金版本。
+// 「頭款」在版本名稱裡是「頭部款式」（雙頭款、邪笑頭款），不是頭期款，所以不列入訂金
+export function classifyPayment(label: string): PaymentKind {
+  const text = compact(label);
+  if (/訂金|定金/.test(text)) return "deposit";
+  if (/全[款塊砍欵蒯]|全額|總價|付清|售價|優惠價/.test(text)) return "full";
+  if (/尾款|補款/.test(text)) return "balance";
+  return "unspecified";
+}
+
+export interface DerivedPrices {
+  fullPrice: number | null;
+  depositPrice: number | null;
+}
+
+// 不二GK 的版本名稱寫明全款金額（版本價可能是 9999 佔位）
+function labeledFullPrice(label: string): number | null {
+  const m = compact(label).match(/全款\s*([\d,]{3,})/);
+  if (!m) return null;
+  const n = Number(m[1].replace(/,/g, ""));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function minOrNull(values: number[]): number | null {
+  return values.length ? Math.min(...values) : null;
+}
+
+// 同一款的訂金與全款版本，去掉付款字樣後名稱相同：「1/6比例版, 訂金」與「1/6比例版, 全款」→「1/6比例版」
+function variantGroup(label: string): string {
+  return compact(label)
+    .replace(/[(（][^)）]*[)）]/g, "")
+    .replace(/[-－]?[須需待]補[^,，|｜]*/g, "")
+    .replace(/(原?預購)?(訂金|定金|全[款塊砍欵蒯]|全額|總價|付清|售價|優惠價)(\s*[\d,]{3,})?/g, "")
+    .replace(/[\s,，|｜\-－:：]+/g, "");
+}
+
+interface Group {
+  fulls: number[];
+  labeledFulls: number[];
+  deposits: number[];
+}
+
+export function derivePrices(price: number, variants: ProductVariant[] | null): DerivedPrices {
+  if (!variants?.length) return { fullPrice: price, depositPrice: null };
+
+  const groups = new Map<string, Group>();
+  const unspecified: number[] = [];
+  let hasPayment = false;
+  for (const { label, price: p } of variants) {
+    const kind = classifyPayment(label);
+    if (kind === "unspecified") unspecified.push(p);
+    if (kind !== "deposit" && kind !== "full") continue;
+    hasPayment = true;
+    const key = variantGroup(label);
+    let g = groups.get(key);
+    if (!g) groups.set(key, (g = { fulls: [], labeledFulls: [], deposits: [] }));
+    const labeled = labeledFullPrice(label);
+    if (labeled !== null) g.labeledFulls.push(labeled);
+    if (kind === "deposit") g.deposits.push(p);
+    else if (labeled === null) g.fulls.push(p);
+  }
+
+  if (!hasPayment) {
+    // 只有尾款版本：標價不是售價，兩者皆未知
+    if (!unspecified.length) return { fullPrice: null, depositPrice: null };
+    return { fullPrice: Math.min(...unspecified), depositPrice: null };
+  }
+
+  const resolved = [...groups.values()].map((g) => {
+    let deposit = minOrNull(g.deposits);
+    // 同一款的全款不高於訂金＝店家標錯，不可信；名稱寫明的全款（不二）不受此限
+    const fulls = g.fulls.filter((p) => deposit === null || p > deposit);
+    const full = minOrNull([...fulls, ...g.labeledFulls]);
+    // 訂金不低於全款＝佔位價（例：不二 9999），不採用
+    if (deposit !== null && full !== null && deposit >= full) deposit = null;
+    return { full, deposit };
+  });
+
+  const fullPrice = minOrNull(resolved.flatMap((r) => (r.full === null ? [] : [r.full])));
+  // 訂金只取「全款最低那一款」自己的訂金；全款未知時才取所有訂金中最低者
+  const depositPool = fullPrice === null ? resolved : resolved.filter((r) => r.full === fullPrice);
+  const depositPrice = minOrNull(depositPool.flatMap((r) => (r.deposit === null ? [] : [r.deposit])));
+  return { fullPrice, depositPrice };
+}
