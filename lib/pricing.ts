@@ -3,17 +3,20 @@ import type { ProductVariant, ScrapedProduct } from "./scrapers/types";
 // 版本付款類型：比價只能用全款價，訂金永遠不跟全款比（2026-11-06 使用者指示）
 export type PaymentKind = "deposit" | "full" | "balance" | "unspecified";
 
-// 店家會寫成「全 款」「全˙款」：比對前先去掉空白與間隔號；錯字「全塊／全砍／全欵／全蒯」也是全款
+// 店家會寫成「全 款」「全˙款」：比對前先去掉空白與間隔號；錯字「全塊／全砍／全欵／全蒯」也是全款；
+// 「全新現貨」「全新含運」＝一次買斷，也是全款
 function compact(label: string): string {
   return label.replace(/[\s˙・·．]/g, "");
 }
 
 // 依序判斷、第一個符合者勝出：「小比例訂金｜全款17744」是訂金版本。
-// 「頭款」在版本名稱裡是「頭部款式」（雙頭款、邪笑頭款），不是頭期款，所以不列入訂金
+// 「頭款」在版本名稱裡是「頭部款式」（雙頭款、邪笑頭款），不是頭期款，所以不列入訂金。
+// 「補尾款」＝之後還要補尾款，也是訂金（吉Toys 只寫「補尾款+國際運費」）；
+// 店家偶爾寫出「全額(待補尾款)」這種矛盾名稱，保守當訂金、不進比價
 export function classifyPayment(label: string): PaymentKind {
   const text = compact(label);
-  if (/訂金|定金/.test(text)) return "deposit";
-  if (/全[款塊砍欵蒯]|全額|總價|付清|售價|優惠價/.test(text)) return "full";
+  if (/訂金|定金|補尾款/.test(text)) return "deposit";
+  if (/全[款塊砍欵蒯]|全額|總價|付清|售價|優惠價|現貨|全新/.test(text)) return "full";
   if (/尾款|補款/.test(text)) return "balance";
   return "unspecified";
 }
@@ -58,9 +61,13 @@ export function derivePrices(price: number, variants: ProductVariant[] | null): 
   let hasPayment = false;
   for (const { label, price: p } of variants) {
     const kind = classifyPayment(label);
-    if (kind === "unspecified") unspecified.push(p);
-    if (kind !== "deposit" && kind !== "full") continue;
+    if (kind === "unspecified") {
+      unspecified.push(p);
+      continue;
+    }
+    // 出現尾款版本，代表這是分期付款商品：沒寫付款方式的版本（例：「補國際運費」）不能當全款
     hasPayment = true;
+    if (kind === "balance") continue;
     const key = variantGroup(label);
     let g = groups.get(key);
     if (!g) groups.set(key, (g = { fulls: [], labeledFulls: [], deposits: [] }));
@@ -70,11 +77,7 @@ export function derivePrices(price: number, variants: ProductVariant[] | null): 
     else if (labeled === null) g.fulls.push(p);
   }
 
-  if (!hasPayment) {
-    // 只有尾款版本：標價不是售價，兩者皆未知
-    if (!unspecified.length) return { fullPrice: null, depositPrice: null };
-    return { fullPrice: Math.min(...unspecified), depositPrice: null };
-  }
+  if (!hasPayment) return { fullPrice: Math.min(...unspecified), depositPrice: null };
 
   const resolved = [...groups.values()].map((g) => {
     let deposit = minOrNull(g.deposits);

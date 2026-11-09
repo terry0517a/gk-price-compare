@@ -35,6 +35,9 @@ describe("classifyPayment", () => {
     ["優惠價", "full"],
     ["售價, 訂金", "deposit"],
     ["一次付清", "full"],
+    ["EX版本 / 補尾款+國際運費", "deposit"],
+    ["全額(待補尾款+國際運費)", "deposit"],
+    ["尾款+國際運費", "balance"],
     ["尾款", "balance"],
     ["補款", "balance"],
     ["1/6", "unspecified"],
@@ -138,6 +141,37 @@ describe("derivePrices", () => {
 
   it("只有訂金 → 全款未知，不可退回訂金", () => {
     expect(derivePrices(500, [v("訂金", 500), v("訂金(含運)", 600)])).toEqual({ fullPrice: null, depositPrice: 500 });
+  });
+
+  it("吉Toys：「補尾款」版本是訂金，旁邊只寫「補國際運費」的不當全款", () => {
+    expect(derivePrices(360, [v("EX版本 / 補尾款+國際運費", 2060), v("EX版本 / 補國際運費", 360)])).toEqual({
+      fullPrice: null,
+      depositPrice: 2060,
+    });
+  });
+
+  it("有尾款版本時，未標付款方式的版本不當全款", () => {
+    expect(derivePrices(1350, [v("木葉君麻呂 / 補國際運費", 1350), v("木葉君麻呂 / 尾款+國際運費", 6150)])).toEqual({
+      fullPrice: null,
+      depositPrice: null,
+    });
+  });
+
+  it("不二：「全新現貨」是一次買斷的全款，尾款版本忽略", () => {
+    expect(derivePrices(1940, [v("尾款1720+國際運220", 1940), v("全新現貨", 2940)])).toEqual({
+      fullPrice: 2940,
+      depositPrice: null,
+    });
+    expect(
+      derivePrices(7610, [v("1/6 熾天使｜尾款＋國際運費", 7610), v("1/6 傳統 ｜全新含運", 14080), v("1/4 傳統 ｜全新含運", 25000)]),
+    ).toEqual({ fullPrice: 14080, depositPrice: null });
+  });
+
+  it("不二：「全款N（需補尾款）」仍讀得到名稱裡的全款價", () => {
+    expect(derivePrices(3000, [v("訂金", 3000), v("全款7480（需補尾款＋國際運費）", 9999)])).toEqual({
+      fullPrice: 7480,
+      depositPrice: 3000,
+    });
   });
 
   it("只有尾款 → 全款與訂金都未知", () => {
