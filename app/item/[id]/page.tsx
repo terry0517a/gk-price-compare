@@ -21,6 +21,12 @@ export const dynamic = "force-dynamic";
 
 const PAYMENT_TAGS: Record<string, string | undefined> = { deposit: "訂金", full: "全款", balance: "尾款" };
 
+// 版本名稱沒直接寫「訂金／全款／尾款」時（例：「預購總價」「定金-須補尾款」）才加標籤，避免「全款 全款(補運費)」重複
+function paymentTag(label: string): string | undefined {
+  const tag = PAYMENT_TAGS[classifyPayment(label)];
+  return tag && !label.includes(tag) ? tag : undefined;
+}
+
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleString("zh-TW", { dateStyle: "short", timeStyle: "short" });
 }
@@ -135,9 +141,9 @@ export default async function ItemPage({ params }: PageProps) {
                   className="flex items-baseline justify-between gap-4 border-b border-slate-400/10 py-2.5 last:border-0"
                 >
                   <span className="text-sm text-slate-400">
-                    {PAYMENT_TAGS[classifyPayment(v.label)] && (
+                    {paymentTag(v.label) && (
                       <span className="mr-2 rounded border border-slate-500/40 px-1.5 py-px text-[10px] text-slate-300">
-                        {PAYMENT_TAGS[classifyPayment(v.label)]}
+                        {paymentTag(v.label)}
                       </span>
                     )}
                     {v.label}
@@ -253,7 +259,7 @@ export default async function ItemPage({ params }: PageProps) {
           )}
           {depositOnlyMatches > 0 && (
             <p className="mt-3 text-[11px] text-slate-500">
-              另有 {depositOnlyMatches} 件同款只標示訂金、全款未標示，無法比價，未列出。
+              另有 {depositOnlyMatches} 件同款沒有可比較的全款價（只標訂金或尚未確認），未列出。
             </p>
           )}
           <p className="mt-4 text-[11px] leading-relaxed text-slate-600">
