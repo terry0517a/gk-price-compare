@@ -11,12 +11,15 @@ import { loadPublicListing } from "./listing";
 import { distributorLabel } from "@/lib/distributors";
 import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
 import { RATING_RANK } from "@/lib/matching";
-import { priceComparison } from "@/lib/pricing";
+import { classifyPayment, priceComparison } from "@/lib/pricing";
+import PriceTag from "../../price-tag";
 import ContentGate from "../../content-gate";
 import SiteHeader from "../../site-header";
 import SiteFooter from "../../site-footer";
 
 export const dynamic = "force-dynamic";
+
+const PAYMENT_TAGS: Record<string, string | undefined> = { deposit: "訂金", full: "全款", balance: "尾款" };
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleString("zh-TW", { dateStyle: "short", timeStyle: "short" });
@@ -107,13 +110,7 @@ export default async function ItemPage({ params }: PageProps) {
               {listing.name}
             </h1>
 
-            <p className="mt-4 text-3xl font-bold text-slate-50">
-              <span className="text-sm font-normal text-slate-500">NT$ </span>
-              {listing.price.toLocaleString()}
-              {listing.variants && (
-                <span className="text-sm font-normal text-slate-500"> 起</span>
-              )}
-            </p>
+            <PriceTag listing={listing} size="lg" className="mt-4" />
             <p className="mt-1 text-[11px] text-slate-600">更新於 {formatTime(listing.scrapedAt)}</p>
 
             <a
@@ -137,7 +134,14 @@ export default async function ItemPage({ params }: PageProps) {
                   key={`${v.label}-${v.price}`}
                   className="flex items-baseline justify-between gap-4 border-b border-slate-400/10 py-2.5 last:border-0"
                 >
-                  <span className="text-sm text-slate-400">{v.label}</span>
+                  <span className="text-sm text-slate-400">
+                    {PAYMENT_TAGS[classifyPayment(v.label)] && (
+                      <span className="mr-2 rounded border border-slate-500/40 px-1.5 py-px text-[10px] text-slate-300">
+                        {PAYMENT_TAGS[classifyPayment(v.label)]}
+                      </span>
+                    )}
+                    {v.label}
+                  </span>
                   <span className="shrink-0 text-sm font-semibold text-slate-100">
                     NT$ {v.price.toLocaleString()}
                   </span>

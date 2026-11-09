@@ -116,3 +116,42 @@ export function priceComparison<T extends { fullPrice: number | null }>(
     self.fullPrice === null ? null : Math.min(self.fullPrice, ...comparable.map((o) => o.fullPrice));
   return { comparable, lowest };
 }
+
+export interface PriceDisplay {
+  // full＝全款；deposit＝只標訂金（全款未標示）；unknown＝無法確認是不是全款
+  kind: "full" | "deposit" | "unknown";
+  amount: number;
+  // 全款版本有兩種以上價格 → 顯示「起」
+  from: boolean;
+  // 全款已知時附帶的訂金（僅顯示）
+  deposit: number | null;
+}
+
+function distinctFullPrices(variants: ProductVariant[]): number {
+  const kinds = variants.map((v) => classifyPayment(v.label));
+  const hasPayment = kinds.some((k) => k !== "unspecified");
+  const prices = variants
+    .filter((_, i) => (hasPayment ? kinds[i] === "full" : true))
+    .map((v) => labeledFullPrice(v.label) ?? v.price);
+  return new Set(prices).size;
+}
+
+export function priceDisplay(listing: {
+  price: number;
+  fullPrice: number | null;
+  depositPrice: number | null;
+  variants: ProductVariant[] | null;
+}): PriceDisplay {
+  if (listing.fullPrice !== null) {
+    return {
+      kind: "full",
+      amount: listing.fullPrice,
+      from: listing.variants ? distinctFullPrices(listing.variants) >= 2 : false,
+      deposit: listing.depositPrice,
+    };
+  }
+  if (listing.depositPrice !== null) {
+    return { kind: "deposit", amount: listing.depositPrice, from: false, deposit: null };
+  }
+  return { kind: "unknown", amount: listing.price, from: false, deposit: null };
+}

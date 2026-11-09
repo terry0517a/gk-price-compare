@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { classifyPayment, derivePrices, toListingPrices, priceComparison } from "../lib/pricing";
+import { classifyPayment, derivePrices, toListingPrices, priceComparison, priceDisplay } from "../lib/pricing";
 
 const v = (label: string, price: number) => ({ label, price });
 
@@ -220,5 +220,43 @@ describe("priceComparison", () => {
     const r = priceComparison(item(1, null), [item(2, 4800)]);
     expect(r.comparable.map((m) => m.id)).toEqual([2]);
     expect(r.lowest).toBeNull();
+  });
+});
+
+describe("priceDisplay", () => {
+  it("全款已知：主價為全款，附訂金；全款版本只有一種價格時不加「起」", () => {
+    expect(
+      priceDisplay({ price: 9120, fullPrice: 9120, depositPrice: 4320, variants: [v("訂金", 4320), v("全款", 9120)] }),
+    ).toEqual({ kind: "full", amount: 9120, from: false, deposit: 4320 });
+  });
+
+  it("全款版本有兩種以上價格才加「起」", () => {
+    expect(
+      priceDisplay({
+        price: 5660,
+        fullPrice: 5660,
+        depositPrice: 2830,
+        variants: [v("預購訂金1/6", 2830), v("預購總價1/6", 5660), v("預購訂金1/4", 4800), v("預購總價1/4", 9600)],
+      }).from,
+    ).toBe(true);
+    expect(priceDisplay({ price: 3000, fullPrice: 3000, depositPrice: null, variants: [v("1/6", 3000), v("1/4", 5000)] }).from).toBe(true);
+  });
+
+  it("只有訂金：主價顯示訂金並標明", () => {
+    expect(priceDisplay({ price: 500, fullPrice: null, depositPrice: 500, variants: [v("訂金", 500), v("訂金(含運)", 600)] })).toEqual({
+      kind: "deposit",
+      amount: 500,
+      from: false,
+      deposit: null,
+    });
+  });
+
+  it("全款與訂金都未知（尚未重新解析或名稱無法判斷）：顯示標價，標未確認", () => {
+    expect(priceDisplay({ price: 820, fullPrice: null, depositPrice: null, variants: null })).toEqual({
+      kind: "unknown",
+      amount: 820,
+      from: false,
+      deposit: null,
+    });
   });
 });

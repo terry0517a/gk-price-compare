@@ -9,6 +9,7 @@ import { listingsSearchString, parseListingsParams } from "@/lib/listings-query"
 import { DISTRIBUTOR_INFO, distributorLabel } from "@/lib/distributors";
 import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
 import ListingsBrowser from "../listings-browser";
+import PriceTag from "../price-tag";
 import HeroBackdrop from "../hero-backdrop";
 import SiteHeader, { PAGE_WIDTH, PAGE_GUTTER } from "../site-header";
 import SiteFooter from "../site-footer";
@@ -38,10 +39,7 @@ function MiniCard({ listing }: { listing: ListingSummary }) {
         <p className="line-clamp-2 min-h-[2.5em] text-xs leading-snug text-slate-300">
           {stripPrefix(listing.name)}
         </p>
-        <p className="mt-1.5 text-sm font-bold text-slate-50">
-          NT$ {listing.price.toLocaleString()}
-          {listing.variants && <span className="text-[10px] font-normal text-slate-500"> 起</span>}
-        </p>
+        <PriceTag listing={listing} size="sm" className="mt-1.5" />
       </div>
     </Link>
   );
