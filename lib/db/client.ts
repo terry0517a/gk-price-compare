@@ -710,6 +710,8 @@ export async function getComparablePairs(
      WHERE m.listing_id < m.matched_listing_id
        AND a.review_status = 'approved' AND b.review_status = 'approved'
        AND a.content_rating = 'general' AND b.content_rating = 'general'
+       -- 只比全款：任一邊只有訂金（全款未知）就不列入可比價
+       AND a.full_price IS NOT NULL AND b.full_price IS NOT NULL
      ORDER BY m.score DESC
      LIMIT ${Math.max(1, Math.floor(limit))}`,
   );

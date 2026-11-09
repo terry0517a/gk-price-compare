@@ -105,3 +105,14 @@ export function toListingPrices(scraped: Pick<ScrapedProduct, "price" | "variant
   const { fullPrice, depositPrice } = derivePrices(scraped.price, scraped.variants);
   return { price: fullPrice ?? scraped.price, fullPrice, depositPrice };
 }
+
+// 商品頁「其他代理商」：只列全款已知的同款；本商品全款未知時不標「最低價」
+export function priceComparison<T extends { fullPrice: number | null }>(
+  self: { fullPrice: number | null },
+  others: T[],
+): { comparable: (T & { fullPrice: number })[]; lowest: number | null } {
+  const comparable = others.filter((o): o is T & { fullPrice: number } => o.fullPrice !== null);
+  const lowest =
+    self.fullPrice === null ? null : Math.min(self.fullPrice, ...comparable.map((o) => o.fullPrice));
+  return { comparable, lowest };
+}

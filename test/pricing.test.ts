@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { classifyPayment, derivePrices, toListingPrices } from "../lib/pricing";
+import { classifyPayment, derivePrices, toListingPrices, priceComparison } from "../lib/pricing";
 
 const v = (label: string, price: number) => ({ label, price });
 
@@ -204,5 +204,21 @@ describe("toListingPrices", () => {
       fullPrice: null,
       depositPrice: 500,
     });
+  });
+});
+
+describe("priceComparison", () => {
+  const item = (id: number, fullPrice: number | null) => ({ id, fullPrice });
+
+  it("只比全款已知的同款，最低價取全款", () => {
+    const r = priceComparison(item(1, 5000), [item(2, 4800), item(3, null), item(4, 5200)]);
+    expect(r.comparable.map((m) => m.id)).toEqual([2, 4]);
+    expect(r.lowest).toBe(4800);
+  });
+
+  it("本商品全款未知 → 不標最低價", () => {
+    const r = priceComparison(item(1, null), [item(2, 4800)]);
+    expect(r.comparable.map((m) => m.id)).toEqual([2]);
+    expect(r.lowest).toBeNull();
   });
 });

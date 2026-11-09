@@ -145,12 +145,15 @@ export default async function HomePage({ searchParams }: PageProps) {
 
           {pairs.length > 0 && (
             <section className="mb-9">
-              <SectionHead overline="Compare" title="可比價商品" note="同一件商品，兩家價格直接比" />
+              <SectionHead overline="Compare" title="可比價商品" note="同一件商品，兩家全款價直接比" />
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {pairs.map((p) => {
-                  const cheap = p.a.price <= p.b.price ? p.a : p.b;
-                  const dear = p.a.price <= p.b.price ? p.b : p.a;
-                  const diff = dear.price - cheap.price;
+                  // 只比全款價（getCachedComparablePairs 已排除全款未知者）
+                  const aFull = p.a.fullPrice ?? p.a.price;
+                  const bFull = p.b.fullPrice ?? p.b.price;
+                  const [cheap, cheapPrice, dear, dearPrice] =
+                    aFull <= bFull ? [p.a, aFull, p.b, bFull] : [p.b, bFull, p.a, aFull];
+                  const diff = dearPrice - cheapPrice;
                   return (
                     <Link key={`${p.a.id}-${p.b.id}`} href={`/item/${cheap.id}`} className="glass glass-hover flex gap-3 rounded-xl p-3">
                       <div className="h-20 w-20 shrink-0 overflow-hidden rounded-lg bg-[#0d1119]">
@@ -162,10 +165,10 @@ export default async function HomePage({ searchParams }: PageProps) {
                       <div className="min-w-0 flex-1">
                         <p className="line-clamp-2 text-xs leading-snug text-slate-300">{stripPrefix(cheap.name)}</p>
                         <p className="mt-1.5 text-sm">
-                          <span className="font-bold text-emerald-400">{distributorLabel(cheap.distributor)} NT$ {cheap.price.toLocaleString()}</span>
+                          <span className="font-bold text-emerald-400">{distributorLabel(cheap.distributor)} 全款 NT$ {cheapPrice.toLocaleString()}</span>
                         </p>
                         <p className="text-xs text-slate-500">
-                          {distributorLabel(dear.distributor)} NT$ {dear.price.toLocaleString()}
+                          {distributorLabel(dear.distributor)} 全款 NT$ {dearPrice.toLocaleString()}
                           {diff > 0 && <span className="ml-1.5 text-emerald-400">省 {diff.toLocaleString()}</span>}
                         </p>
                       </div>

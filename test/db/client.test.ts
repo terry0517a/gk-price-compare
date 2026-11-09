@@ -264,6 +264,21 @@ describe("db client", () => {
     expect(pairs[0].b.price).toBe(800);
   });
 
+  it("getComparablePairs skips pairs where either side has no known full price", async () => {
+    await upsertListing(db, makeListing({ name: "全款已知", price: 9120, fullPrice: 9120, depositPrice: 4320 }));
+    await upsertListing(db, makeListing({ distributor: "toyer", name: "只有訂金", price: 820, fullPrice: null, depositPrice: 820 }));
+    await upsertListing(db, makeListing({ distributor: "gknation", name: "全款已知2", price: 9000, fullPrice: 9000 }));
+    const [a, b, c] = (await getAllListings(db)).sort((x, y) => x.id - y.id);
+    await replaceAllMatches(db, [
+      { listingId: a.id, matchedListingId: b.id, score: 0.9 },
+      { listingId: a.id, matchedListingId: c.id, score: 0.8 },
+    ]);
+
+    const pairs = await getComparablePairs(db);
+    expect(pairs.map((p) => [p.a.id, p.b.id])).toEqual([[a.id, c.id]]);
+    expect(pairs[0].a.fullPrice).toBe(9120);
+  });
+
   it("tracks backfill progress per distributor (upsert semantics)", async () => {
     await upsertBackfillProgress(db, "toystation", 7210);
     await upsertBackfillProgress(db, "toyer", 26000);

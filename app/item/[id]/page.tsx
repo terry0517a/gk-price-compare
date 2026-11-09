@@ -11,6 +11,7 @@ import { loadPublicListing } from "./listing";
 import { distributorLabel } from "@/lib/distributors";
 import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
 import { RATING_RANK } from "@/lib/matching";
+import { priceComparison } from "@/lib/pricing";
 import ContentGate from "../../content-gate";
 import SiteHeader from "../../site-header";
 import SiteFooter from "../../site-footer";
@@ -51,7 +52,9 @@ export default async function ItemPage({ params }: PageProps) {
       m.reviewStatus === "approved" &&
       RATING_RANK[m.contentRating] <= RATING_RANK[listing.contentRating],
   );
-  const lowestPrice = Math.min(listing.price, ...matches.map((m) => m.price));
+  // 只比全款：只標訂金（全款未知）的同款不列入，本商品全款未知時也不標「最低價」
+  const { comparable, lowest } = priceComparison(listing, matches);
+  const depositOnlyMatches = matches.length - comparable.length;
 
   const backHref =
     listing.contentRating === "adult"
@@ -204,13 +207,13 @@ export default async function ItemPage({ params }: PageProps) {
           <h2 className="text-sm font-medium text-slate-300">其他代理商的可能同款</h2>
           <div className="scan-divider mt-2 mb-5" />
 
-          {matches.length === 0 ? (
+          {comparable.length === 0 ? (
             <p className="text-sm text-slate-500">
               其他代理商暫無同款（配對為自動比對，可能有遺漏）。
             </p>
           ) : (
             <ul className="space-y-2.5">
-              {matches.map((m: StoredListing & { score: number }) => (
+              {comparable.map((m: StoredListing & { score: number; fullPrice: number }) => (
                 <li key={m.id}>
                   <Link
                     href={`/item/${m.id}`}
@@ -233,9 +236,9 @@ export default async function ItemPage({ params }: PageProps) {
                     </div>
                     <div className="shrink-0 text-right">
                       <p className="text-base font-semibold text-slate-100">
-                        NT$ {m.price.toLocaleString()}
+                        NT$ {m.fullPrice.toLocaleString()}
                       </p>
-                      {m.price === lowestPrice && m.price < listing.price && (
+                      {lowest !== null && m.fullPrice === lowest && m.fullPrice < (listing.fullPrice ?? 0) && (
                         <p className="text-[11px] text-emerald-400">最低價</p>
                       )}
                     </div>
@@ -244,8 +247,13 @@ export default async function ItemPage({ params }: PageProps) {
               ))}
             </ul>
           )}
+          {depositOnlyMatches > 0 && (
+            <p className="mt-3 text-[11px] text-slate-500">
+              另有 {depositOnlyMatches} 件同款只標示訂金、全款未標示，無法比價，未列出。
+            </p>
+          )}
           <p className="mt-4 text-[11px] leading-relaxed text-slate-600">
-            「可能同款」由程式比對商品名稱自動產生，僅供參考，下單前請以代理商頁面為準。
+            價格一律以全款比較，訂金不列入比價。「可能同款」由程式比對商品名稱自動產生，僅供參考，下單前請以代理商頁面為準。
           </p>
         </section>
 
