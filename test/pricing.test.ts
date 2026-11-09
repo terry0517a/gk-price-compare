@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { classifyPayment, derivePrices, toListingPrices, priceComparison, priceDisplay } from "../lib/pricing";
+import { normalizeVariants } from "../lib/scrapers/types";
 
 const v = (label: string, price: number) => ({ label, price });
 
@@ -258,5 +259,19 @@ describe("priceDisplay", () => {
       from: false,
       deposit: null,
     });
+  });
+});
+
+describe("normalizeVariants keeps a lone payment variant", () => {
+  it("唯一版本是訂金 → 保留，讓訂金不會被當成售價", () => {
+    expect(normalizeVariants([{ label: "訂金", price: 4320 }])).toEqual([{ label: "訂金", price: 4320 }]);
+    expect(derivePrices(4320, normalizeVariants([{ label: "訂金", price: 4320 }]))).toEqual({
+      fullPrice: null,
+      depositPrice: 4320,
+    });
+  });
+
+  it("唯一版本沒有付款字樣 → 仍視為單一版本（null）", () => {
+    expect(normalizeVariants([{ label: "預設", price: 1000 }])).toBeNull();
   });
 });

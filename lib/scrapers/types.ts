@@ -1,4 +1,5 @@
 import type { StockStatus } from "../db/client";
+import { classifyPayment } from "../pricing";
 
 export interface ProductVariant {
   label: string;
@@ -15,7 +16,8 @@ export interface ScrapedProduct {
   variants: ProductVariant[] | null;
 }
 
-// 版本清單去重並檢查：少於兩個不同版本就視為單一版本（null）
+// 版本清單去重並檢查：少於兩個不同版本就視為單一版本（null）。
+// 例外：唯一版本是訂金或尾款要保留，否則訂金會被當成售價拿去比價（唯一版本是全款＝售價，不必保留）
 export function normalizeVariants(
   raw: { label?: unknown; price?: unknown }[],
 ): ProductVariant[] | null {
@@ -29,6 +31,10 @@ export function normalizeVariants(
     if (seen.has(key)) continue;
     seen.add(key);
     variants.push({ label, price });
+  }
+  if (variants.length === 1) {
+    const kind = classifyPayment(variants[0].label);
+    if (kind === "deposit" || kind === "balance") return variants;
   }
   return variants.length >= 2 ? variants : null;
 }
