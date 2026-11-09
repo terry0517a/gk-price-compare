@@ -4,7 +4,7 @@ import type { ProductVariant, ScrapedProduct } from "./scrapers/types";
 export type PaymentKind = "deposit" | "full" | "balance" | "unspecified";
 
 // 店家會寫成「全 款」「全˙款」：比對前先去掉空白與間隔號；錯字「全塊／全砍／全欵／全蒯」也是全款；
-// 「全新現貨」「全新含運」＝一次買斷，也是全款
+// 「全新現貨」「全新含運」＝一次買斷，也是全款（但含補運費等字樣時是補款，見 classifyPayment）
 function compact(label: string): string {
   return label.replace(/[\s˙・·．]/g, "");
 }
@@ -16,8 +16,11 @@ function compact(label: string): string {
 export function classifyPayment(label: string): PaymentKind {
   const text = compact(label);
   if (/訂金|定金|補尾款/.test(text)) return "deposit";
-  if (/全[款塊砍欵蒯]|全額|總價|付清|售價|優惠價|現貨|全新/.test(text)) return "full";
-  if (/尾款|補款/.test(text)) return "balance";
+  if (/全[款塊砍欵蒯]|全額|總價|付清|售價|優惠價/.test(text)) return "full";
+  // 之後才付的款項（尾款、補運費、空運／海快、補差額）：玩驛「需補國際運費-楊*崴全新未拆」是個別客人的運費，
+  // 雖然含「全新」也不是售價。「含運」「不含國際運費」只是說明售價含不含運費，不算
+  if (/尾款|補款|補|運費|空運|海快|差額/.test(text.replace(/不?含(國際)?運費?/g, ""))) return "balance";
+  if (/現貨|全新/.test(text)) return "full";
   return "unspecified";
 }
 
@@ -96,14 +99,38 @@ export function derivePrices(price: number, variants: ProductVariant[] | null): 
   return { fullPrice, depositPrice };
 }
 
+// 【補款】賣場的標價是「尾款餘額」不是售價，入庫會污染比價——所有代理商一律跳過
+export function isBalancePaymentListing(name: string): boolean {
+  return name.includes("補款");
+}
+
+// 沒有版本的商品：說明文字寫明更高的全款（標價其實是訂金或代購費），或寫明訂金就等於標價
+function descriptionPriceHint(description: string | null, price: number): DerivedPrices | null {
+  if (!description) return null;
+  const text = compact(description);
+  for (const m of text.matchAll(/[訂定]金[:：]?(?:NT\$)?([\d,]{2,})/g)) {
+    if (Number(m[1].replace(/,/g, "")) === price) return { fullPrice: null, depositPrice: price };
+  }
+  for (const m of text.matchAll(/(?:全款|總價|全額)[:：]?(?:NT\$)?([\d,]{3,})/g)) {
+    if (Number(m[1].replace(/,/g, "")) > price * 1.5) return { fullPrice: null, depositPrice: null };
+  }
+  return null;
+}
+
 // 入庫用：price 改存全款價；全款未知時保留原始標價（多半是訂金），但 fullPrice 為 null、不進比價
-export function toListingPrices(scraped: Pick<ScrapedProduct, "price" | "variants">): {
+export function toListingPrices(
+  scraped: Pick<ScrapedProduct, "name" | "price" | "variants" | "description">,
+): {
   price: number;
   fullPrice: number | null;
   depositPrice: number | null;
 } {
-  const { fullPrice, depositPrice } = derivePrices(scraped.price, scraped.variants);
-  return { price: fullPrice ?? scraped.price, fullPrice, depositPrice };
+  if (isBalancePaymentListing(scraped.name)) {
+    return { price: scraped.price, fullPrice: null, depositPrice: null };
+  }
+  let derived = derivePrices(scraped.price, scraped.variants);
+  if (!scraped.variants?.length) derived = descriptionPriceHint(scraped.description, scraped.price) ?? derived;
+  return { price: derived.fullPrice ?? scraped.price, ...derived };
 }
 
 // 商品頁「其他代理商」：只列全款已知的同款；本商品全款未知時不標「最低價」

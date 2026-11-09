@@ -1,5 +1,5 @@
 import type { Client, InStatement } from "@libsql/client";
-import { derivePrices, toListingPrices } from "./pricing";
+import { toListingPrices } from "./pricing";
 import type { ScrapedProduct } from "./scrapers/types";
 
 // 既有商品補上全款／訂金（2026-11-06）：有存版本的直接重算；沒有版本資料的重抓頁面。
@@ -27,7 +27,7 @@ export async function selectRescrapeBatch(
 export async function applyReparsedPrices(
   db: Client,
   id: number,
-  product: Pick<ScrapedProduct, "price" | "variants">,
+  product: Pick<ScrapedProduct, "name" | "price" | "variants" | "description">,
   now: string,
 ): Promise<void> {
   const prices = toListingPrices(product);
@@ -60,11 +60,12 @@ const WRITE_CHUNK = 500;
 
 export async function recomputeStoredPrices(
   db: Client,
-  options: { apply: boolean; now: string },
+  // all＝連已解析過的也重算（規則修正後補救）；版本資料都還在，重算是安全的
+  options: { apply: boolean; now: string; all?: boolean },
 ): Promise<{ stats: Record<string, RecomputeCounts>; updated: number }> {
   const result = await db.execute(
-    `SELECT id, distributor, price, variants_json FROM listings
-     WHERE price_parsed_at IS NULL AND variants_json IS NOT NULL
+    `SELECT id, distributor, name, price, variants_json FROM listings
+     WHERE ${options.all ? "" : "price_parsed_at IS NULL AND "}variants_json IS NOT NULL
      ORDER BY id`,
   );
   const stats: Record<string, RecomputeCounts> = {};
@@ -78,7 +79,12 @@ export async function recomputeStoredPrices(
     }
     if (!Array.isArray(variants) || variants.length === 0) continue;
     const price = Number(row.price);
-    const { fullPrice, depositPrice } = derivePrices(price, variants);
+    const { fullPrice, depositPrice } = toListingPrices({
+      name: String(row.name),
+      price,
+      variants,
+      description: null,
+    });
     const s = (stats[String(row.distributor)] ??= { full: 0, depositOnly: 0, unknown: 0 });
     if (fullPrice !== null) s.full++;
     else if (depositPrice !== null) s.depositOnly++;

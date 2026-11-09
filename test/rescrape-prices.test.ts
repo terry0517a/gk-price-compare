@@ -60,7 +60,7 @@ describe("selectRescrapeBatch", () => {
     await asLegacy(db);
     const [a, , c] = await selectRescrapeBatch(db, "toyer", 10);
 
-    await applyReparsedPrices(db, a.id, { price: 820, variants: [{ label: "全款(補運費)", price: 2220 }, { label: "訂金(補尾款+運費)", price: 820 }] }, NOW);
+    await applyReparsedPrices(db, a.id, { name: "測試商品", description: null, price: 820, variants: [{ label: "全款(補運費)", price: 2220 }, { label: "訂金(補尾款+運費)", price: 820 }] }, NOW);
     // b 抓取失敗：什麼都不做
     await markPriceParsed(db, c.id, NOW); // 404 已下架
 
@@ -100,5 +100,19 @@ describe("recomputeStoredPrices", () => {
 
     // 重跑無事可做
     expect((await recomputeStoredPrices(db, { apply: true, now: NOW })).updated).toBe(0);
+  });
+
+  it("all 模式：已解析過的也依新規則重算（規則修正後補救）；【補款】賣場不給全款", async () => {
+    await upsertListing(db, makeListing({ distributor: "toystation", sourceUrl: "https://ts/1", name: "某商品", price: 150, variants: [{ label: "代購總價(需補國際運費)全新未拆", price: 2950 }, { label: "需補國際運費-楊*崴全新未拆", price: 150 }] }));
+    await upsertListing(db, makeListing({ distributor: "toystation", sourceUrl: "https://ts/2", name: "【補款】某商品", price: 1600, variants: [{ label: "原預購總價", price: 1900 }, { label: "原預購訂金", price: 1600 }] }));
+    // 模擬舊規則已寫入錯誤結果
+    await db.execute(`UPDATE listings SET full_price = 150, price = 150, price_parsed_at = 'old'`);
+
+    expect((await recomputeStoredPrices(db, { apply: true, now: NOW })).updated).toBe(0);
+    const r = await recomputeStoredPrices(db, { apply: true, now: NOW, all: true });
+    expect(r.updated).toBe(2);
+    const rows = await getAllListings(db);
+    expect(rows.find((l) => l.sourceUrl === "https://ts/1")?.fullPrice).toBe(2950);
+    expect(rows.find((l) => l.sourceUrl === "https://ts/2")?.fullPrice).toBeNull();
   });
 });

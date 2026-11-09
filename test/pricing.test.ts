@@ -189,7 +189,7 @@ describe("derivePrices", () => {
 });
 
 describe("toListingPrices", () => {
-  const base = { name: "x", stockStatus: "preorder" as const, imageUrl: null, description: null };
+  const base = { name: "x", description: null };
 
   it("標價改存全款價", () => {
     expect(toListingPrices({ ...base, price: 4320, variants: [v("訂金", 4320), v("全款", 9120)] })).toEqual({
@@ -273,5 +273,61 @@ describe("normalizeVariants keeps a lone payment variant", () => {
 
   it("唯一版本沒有付款字樣 → 仍視為單一版本（null）", () => {
     expect(normalizeVariants([{ label: "預設", price: 1000 }])).toBeNull();
+  });
+});
+
+describe("審查修正：補運費、補款賣場、標價是訂金", () => {
+  it("C1 玩驛個別客人的補運費版本（含「全新」）不是全款", () => {
+    expect(classifyPayment("需補國際運費-楊*崴全新未拆")).toBe("balance");
+    expect(classifyPayment("國際運費套入全新未拆")).toBe("balance");
+    expect(classifyPayment("需補國際運費(何*祐)全新未拆")).toBe("balance");
+    expect(classifyPayment("現貨尾款")).toBe("balance");
+    expect(classifyPayment("全新現貨含運")).toBe("full");
+    expect(classifyPayment("全新現貨含運費")).toBe("full");
+    expect(classifyPayment("貴重球小火龍 ｜ 不含國際運費")).toBe("unspecified");
+    expect(classifyPayment("代購不含運")).toBe("unspecified");
+    expect(
+      derivePrices(150, [v("代購總價(需補國際運費)全新未拆", 2950), v("需補國際運費-楊*崴全新未拆", 150)]),
+    ).toEqual({ fullPrice: 2950, depositPrice: null });
+    // 只有補運費版本 → 全款未知
+    expect(derivePrices(150, [v("需補國際運費-楊*崴全新未拆", 150), v("1/6", 9000)])).toEqual({
+      fullPrice: null,
+      depositPrice: null,
+    });
+  });
+
+  it("I1 【補款】賣場：全款與訂金一律未知", () => {
+    expect(
+      toListingPrices({ name: "【補款專用】海外發貨", price: 325, variants: null, description: null }),
+    ).toEqual({ price: 325, fullPrice: null, depositPrice: null });
+    expect(
+      toListingPrices({ name: "【補款】進擊的巨人", price: 1600, variants: [v("原預購總價", 1900), v("原預購訂金", 1600)], description: null }),
+    ).toEqual({ price: 1600, fullPrice: null, depositPrice: null });
+  });
+
+  it("I2 沒有版本但說明寫明更高的全款：標價是訂金，不當全款", () => {
+    expect(
+      toListingPrices({ name: "【GK預購】某商品", price: 1090, variants: null, description: "規格：1/6\n全款2190（未含運）" }),
+    ).toEqual({ price: 1090, fullPrice: null, depositPrice: null });
+    expect(
+      toListingPrices({ name: "代購", price: 500, variants: null, description: "代購費500 全款：8,000" }),
+    ).toEqual({ price: 500, fullPrice: null, depositPrice: null });
+  });
+
+  it("I2 說明寫明訂金金額等於標價：標價是訂金", () => {
+    expect(
+      toListingPrices({ name: "x", price: 730, variants: null, description: "預購訂金：730" }),
+    ).toEqual({ price: 730, fullPrice: null, depositPrice: 730 });
+  });
+
+  it("I2 說明的全款等於標價（或只是條款文字）→ 照常當全款", () => {
+    expect(toListingPrices({ name: "x", price: 2190, variants: null, description: "全款2190" })).toEqual({
+      price: 2190,
+      fullPrice: 2190,
+      depositPrice: null,
+    });
+    expect(
+      toListingPrices({ name: "x", price: 3000, variants: null, description: "請於收到補款通知五日內進行補款，定金不予退還。" }),
+    ).toEqual({ price: 3000, fullPrice: 3000, depositPrice: null });
   });
 });
