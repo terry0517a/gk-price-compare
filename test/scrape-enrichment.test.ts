@@ -15,8 +15,6 @@ function listing(distributor: string, name: string): Listing {
     distributor,
     name,
     price: 1000,
-    fullPrice: 1000,
-    depositPrice: null,
     currency: "TWD",
     stockStatus: "in_stock",
     sourceUrl: `https://example.com/${distributor}/${encodeURIComponent(name)}`,

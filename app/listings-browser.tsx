@@ -7,7 +7,6 @@ import type { ListingFacets, ListingSummary, ListingsQuery, StockStatus } from "
 import { distributorLabel } from "@/lib/distributors";
 import { listingsSearchString } from "@/lib/listings-query";
 import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
-import PriceTag from "./price-tag";
 
 // 篩選、搜尋、排序都由伺服器處理：換條件＝導到新網址重新渲染第一頁，
 // 「載入更多」向 /api/listings 取下一頁接在後面（不再一次拿全部商品）
@@ -189,7 +188,12 @@ export default function ListingsBrowser({
                     <h2 className="mt-1 line-clamp-2 min-h-[2.6em] text-[13px] leading-snug text-slate-200 sm:text-sm">
                       {displayName(listing.name)}
                     </h2>
-                    <PriceTag listing={listing} size="md" className="mt-2" />
+                    <p className="mt-2 text-base font-semibold text-slate-50 sm:text-lg">
+                      NT$ {listing.price.toLocaleString()}
+                      {listing.variants && (
+                        <span className="text-xs font-normal text-slate-500"> 起</span>
+                      )}
+                    </p>
                   </div>
                 </Link>
               </li>

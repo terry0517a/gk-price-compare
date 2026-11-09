@@ -18,9 +18,6 @@ CREATE TABLE IF NOT EXISTS listings (
   is_featured INTEGER NOT NULL DEFAULT 0,
   variants_json TEXT,
   review_status TEXT NOT NULL DEFAULT 'approved',
-  full_price REAL,
-  deposit_price REAL,
-  price_parsed_at TEXT,
   UNIQUE(distributor, source_url)
 );
 
@@ -47,8 +44,7 @@ CREATE TABLE IF NOT EXISTS price_history (
   listing_id INTEGER NOT NULL,
   price REAL NOT NULL,
   stock_status TEXT NOT NULL,
-  recorded_at TEXT NOT NULL,
-  basis TEXT NOT NULL DEFAULT 'legacy'
+  recorded_at TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_price_history_listing

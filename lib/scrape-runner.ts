@@ -25,7 +25,6 @@ import {
   computeMatches,
   type ContentRating,
 } from "./matching";
-import { toListingPrices } from "./pricing";
 
 const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
@@ -41,7 +40,7 @@ function sleep(ms: number): Promise<void> {
 // 一次失敗就放棄會讓那家整天沒資料
 const RETRY_DELAYS_MS = [2000, 5000];
 
-export async function fetchHtml(url: string): Promise<string> {
+async function fetchHtml(url: string): Promise<string> {
   for (let attempt = 0; ; attempt++) {
     try {
       const res = await fetch(url, { headers: { "User-Agent": USER_AGENT } });
@@ -148,11 +147,6 @@ const DISTRIBUTORS: Distributor[] = [
     parseProductPage: jigk.parseProductPage,
   },
 ];
-
-// 各家商品頁解析器（重抓價格腳本用：已知網址、只需解析）
-export const PRODUCT_PARSERS: Record<string, (html: string) => ScrapedProduct> = Object.fromEntries(
-  DISTRIBUTORS.map((d) => [d.id, d.parseProductPage]),
-);
 
 // EasyStore 系：sitemap_products 索引 → 各分頁 → 依 lastmod 取最新 limit 筆商品
 async function easystoreNewestByLastmod(origin: string, limit: number): Promise<string[]> {
@@ -275,8 +269,7 @@ export async function runScrape(options: ScrapeOptions = {}): Promise<ScrapeSumm
         await upsertListing(db, {
           distributor: distributor.id,
           name: product.name,
-          // 標價改存全款價；訂金另存，永不參與比價
-          ...toListingPrices(product),
+          price: product.price,
           currency: "TWD",
           stockStatus: product.stockStatus,
           sourceUrl: url,

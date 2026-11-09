@@ -28,10 +28,6 @@ export interface Listing {
   variants: ProductVariant[] | null;
   // 隔離待審：pending＝尚未人工看圖，不得出現在任何公開列表（2026-10-24 Terry 決定）
   reviewStatus: "pending" | "approved";
-  // 全款價（比價只用這個）；只標訂金、全款未知時為 null，不進入任何比價（2026-11-06 使用者指示）
-  fullPrice: number | null;
-  // 訂金價（僅供顯示，永不參與比較）
-  depositPrice: number | null;
 }
 
 export interface StoredListing extends Listing {
@@ -85,23 +81,6 @@ async function migrate(client: Client): Promise<void> {
       "ALTER TABLE listings ADD COLUMN review_status TEXT NOT NULL DEFAULT 'approved'",
     );
   }
-  // 全款／訂金分開記錄：既有列的 price_parsed_at 留 NULL，由重算／重抓腳本補上
-  if (!columns.has("full_price")) {
-    await client.execute("ALTER TABLE listings ADD COLUMN full_price REAL");
-  }
-  if (!columns.has("deposit_price")) {
-    await client.execute("ALTER TABLE listings ADD COLUMN deposit_price REAL");
-  }
-  if (!columns.has("price_parsed_at")) {
-    await client.execute("ALTER TABLE listings ADD COLUMN price_parsed_at TEXT");
-  }
-  // 舊價格快照多半是訂金價：標成 legacy，走勢圖只畫 full，避免出現假的「漲價一倍」
-  const ph = await client.execute("PRAGMA table_info(price_history)");
-  if (!ph.rows.some((row) => String(row.name) === "basis")) {
-    await client.execute(
-      "ALTER TABLE price_history ADD COLUMN basis TEXT NOT NULL DEFAULT 'legacy'",
-    );
-  }
   // 公開列表一律以「已審核＋分級」篩選：沒有這個索引，每次查詢都要掃過整張表（含待審數萬列）。
   // 放在補欄位之後而不是 SCHEMA_SQL：舊資料庫要先補上 review_status 等欄位才能建索引
   await client.execute(
@@ -141,8 +120,7 @@ const LISTING_COLUMNS = `id, distributor, name, price, currency,
   stock_status AS stockStatus, source_url AS sourceUrl, image_url AS imageUrl,
   scraped_at AS scrapedAt, series, content_rating AS contentRating,
   rating_source AS ratingSource, description, is_featured AS isFeatured,
-  variants_json AS variantsJson, review_status AS reviewStatus,
-  full_price AS fullPrice, deposit_price AS depositPrice`;
+  variants_json AS variantsJson, review_status AS reviewStatus`;
 
 function parseVariants(raw: unknown): ProductVariant[] | null {
   if (typeof raw !== "string" || !raw) return null;
@@ -175,19 +153,13 @@ function rowToListing(row: Record<string, unknown>): StoredListing {
     isFeatured: Number(row.isFeatured) === 1,
     variants: parseVariants(row.variantsJson),
     reviewStatus: row.reviewStatus === "pending" ? "pending" : "approved",
-    fullPrice: nullableNumber(row.fullPrice),
-    depositPrice: nullableNumber(row.depositPrice),
   };
-}
-
-function nullableNumber(value: unknown): number | null {
-  return value === null || value === undefined ? null : Number(value);
 }
 
 export async function upsertListing(database: Client, listing: Listing): Promise<void> {
   await database.execute({
-    sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at, series, content_rating, rating_source, description, is_featured, variants_json, review_status, full_price, deposit_price, price_parsed_at)
-          VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt, :series, :contentRating, :ratingSource, :description, :isFeatured, :variantsJson, :reviewStatus, :fullPrice, :depositPrice, :scrapedAt)
+    sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at, series, content_rating, rating_source, description, is_featured, variants_json, review_status)
+          VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt, :series, :contentRating, :ratingSource, :description, :isFeatured, :variantsJson, :reviewStatus)
           ON CONFLICT(distributor, source_url) DO UPDATE SET
             name = excluded.name,
             price = excluded.price,
@@ -198,9 +170,6 @@ export async function upsertListing(database: Client, listing: Listing): Promise
             series = excluded.series,
             description = excluded.description,
             variants_json = excluded.variants_json,
-            full_price = excluded.full_price,
-            deposit_price = excluded.deposit_price,
-            price_parsed_at = excluded.price_parsed_at,
             content_rating = CASE WHEN listings.rating_source = 'manual'
                                   THEN listings.content_rating
                                   ELSE excluded.content_rating END,
@@ -223,8 +192,6 @@ export async function upsertListing(database: Client, listing: Listing): Promise
       isFeatured: listing.isFeatured ? 1 : 0,
       variantsJson: listing.variants ? JSON.stringify(listing.variants) : null,
       reviewStatus: listing.reviewStatus,
-      fullPrice: listing.fullPrice,
-      depositPrice: listing.depositPrice,
     },
   });
 }
@@ -243,8 +210,7 @@ const SUMMARY_COLUMNS = `id, distributor, name, price, currency,
   stock_status AS stockStatus, source_url AS sourceUrl, image_url AS imageUrl,
   scraped_at AS scrapedAt, series, content_rating AS contentRating,
   rating_source AS ratingSource, is_featured AS isFeatured,
-  variants_json AS variantsJson, review_status AS reviewStatus,
-  full_price AS fullPrice, deposit_price AS depositPrice`;
+  variants_json AS variantsJson, review_status AS reviewStatus`;
 
 export async function getListingsSummary(database: Client): Promise<ListingSummary[]> {
   const result = await database.execute(
@@ -529,8 +495,7 @@ export async function getMatchesForListing(
             scraped_at AS scrapedAt, series, content_rating AS contentRating,
             rating_source AS ratingSource, description,
             is_featured AS isFeatured, variants_json AS variantsJson,
-            review_status AS reviewStatus, full_price AS fullPrice,
-            deposit_price AS depositPrice, m.score AS score
+            review_status AS reviewStatus, m.score AS score
           FROM listing_matches m
           JOIN listings ON listings.id = m.matched_listing_id
           WHERE m.listing_id = :id
@@ -710,8 +675,6 @@ export async function getComparablePairs(
      WHERE m.listing_id < m.matched_listing_id
        AND a.review_status = 'approved' AND b.review_status = 'approved'
        AND a.content_rating = 'general' AND b.content_rating = 'general'
-       -- 只比全款：任一邊只有訂金（全款未知）就不列入可比價
-       AND a.full_price IS NOT NULL AND b.full_price IS NOT NULL
      ORDER BY m.score DESC
      LIMIT ${Math.max(1, Math.floor(limit))}`,
   );
@@ -736,22 +699,19 @@ export interface PriceSnapshot {
   recordedAt: string;
 }
 
-// 只記全款價（basis='full'）：全款未知的商品不記，舊的 legacy 快照不參與「是否變動」的比較
 export async function recordPriceSnapshots(database: Client): Promise<number> {
   const result = await database.execute({
-    sql: `INSERT INTO price_history (listing_id, price, stock_status, recorded_at, basis)
-          SELECT l.id, l.full_price, l.stock_status, :now, 'full'
+    sql: `INSERT INTO price_history (listing_id, price, stock_status, recorded_at)
+          SELECT l.id, l.price, l.stock_status, :now
           FROM listings l
           LEFT JOIN (
             SELECT h1.listing_id, h1.price, h1.stock_status
             FROM price_history h1
-            WHERE h1.id = (SELECT MAX(h2.id) FROM price_history h2
-                           WHERE h2.listing_id = h1.listing_id AND h2.basis = 'full')
+            WHERE h1.id = (SELECT MAX(h2.id) FROM price_history h2 WHERE h2.listing_id = h1.listing_id)
           ) last ON last.listing_id = l.id
-          WHERE l.full_price IS NOT NULL
-            AND (last.listing_id IS NULL
-                 OR last.price != l.full_price
-                 OR last.stock_status != l.stock_status)`,
+          WHERE last.listing_id IS NULL
+             OR last.price != l.price
+             OR last.stock_status != l.stock_status`,
     args: { now: new Date().toISOString() },
   });
   return Number(result.rowsAffected ?? 0);
@@ -763,7 +723,7 @@ export async function getPriceHistory(
 ): Promise<PriceSnapshot[]> {
   const result = await database.execute({
     sql: `SELECT price, stock_status AS stockStatus, recorded_at AS recordedAt
-          FROM price_history WHERE listing_id = :listingId AND basis = 'full' ORDER BY id`,
+          FROM price_history WHERE listing_id = :listingId ORDER BY id`,
     args: { listingId },
   });
   return result.rows.map((row) => ({

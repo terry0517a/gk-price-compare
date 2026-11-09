@@ -28,14 +28,12 @@ export const getCachedHomeSections = unstable_cache(
   { revalidate: CACHE_SECONDS, tags: [LISTINGS_TAG] },
 );
 
-// 兩邊都是全款價（資料庫查詢已排除全款未知者）；全款價差仍超過 3 倍多半是版本不對等
-// （例：配件包 vs 本體），比了會誤導
+// 價差超過 3 倍多半是「訂金 vs 全額」（toyer 是訂金制）或版本不對等，比了會誤導
 export const getCachedComparablePairs = unstable_cache(
   async () =>
-    (await getComparablePairs(await getDb(), HOME_PAIRS)).filter((p) => {
-      if (p.a.fullPrice === null || p.b.fullPrice === null) return false;
-      return Math.max(p.a.fullPrice, p.b.fullPrice) <= Math.min(p.a.fullPrice, p.b.fullPrice) * 3;
-    }),
+    (await getComparablePairs(await getDb(), HOME_PAIRS)).filter(
+      (p) => Math.max(p.a.price, p.b.price) <= Math.min(p.a.price, p.b.price) * 3,
+    ),
   ["home-pairs"],
   { revalidate: CACHE_SECONDS, tags: [LISTINGS_TAG] },
 );

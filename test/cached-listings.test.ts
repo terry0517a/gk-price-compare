@@ -17,7 +17,7 @@ vi.mock("../lib/db/client", () => ({
 import { revalidateTag } from "next/cache";
 import { invalidateListingsCache, getCachedComparablePairs, LISTINGS_TAG } from "../lib/cached-listings";
 
-const side = (id: number, fullPrice: number, price = fullPrice) => ({ id, price, fullPrice });
+const side = (id: number, price: number) => ({ id, price });
 
 describe("cached listings", () => {
   beforeEach(() => vi.clearAllMocks());
@@ -35,11 +35,5 @@ describe("cached listings", () => {
     ]);
     const result = await getCachedComparablePairs();
     expect(result.map((p) => p.a.id)).toEqual([1]);
-  });
-
-  it("getCachedComparablePairs compares full prices, not the stored list price", async () => {
-    // 標價（price）是 400 的訂金；全款 1000 與 2000 在 3 倍內 → 保留
-    pairs.mockResolvedValue([{ a: side(1, 1000, 400), b: side(2, 2000), score: 1 }]);
-    expect((await getCachedComparablePairs()).map((p) => p.a.id)).toEqual([1]);
   });
 });

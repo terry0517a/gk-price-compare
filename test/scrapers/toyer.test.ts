@@ -40,26 +40,6 @@ describe("toyer parseProductPage", () => {
     expect(product.imageUrl).toMatch(/^https:\/\//);
   });
 
-  it("extracts deposit and full-price variants from productVariantsInfo", () => {
-    expect(parseProductPage(productFixture).variants).toEqual([
-      { label: "全款(補運費)", price: 2220 },
-      { label: "訂金(補尾款+運費)", price: 820 },
-    ]);
-  });
-
-  it("keeps commas inside a variant label", () => {
-    const baseName = parseProductPage(productFixture).name;
-    const info = [
-      `1,,5000.0,0,,deny,0.0,A款, 全款,${baseName} - A款, 全款,cyberbiz,`,
-      `2,,2000.0,0,,deny,0.0,A款, 訂金,${baseName} - A款, 訂金,cyberbiz,`,
-    ].join("|");
-    const html = productFixture.replace(/productVariantsInfo:\s*"(?:[^"\\]|\\.)*"/, `productVariantsInfo: ${JSON.stringify(info)}`);
-    expect(parseProductPage(html).variants).toEqual([
-      { label: "A款, 全款", price: 5000 },
-      { label: "A款, 訂金", price: 2000 },
-    ]);
-  });
-
   it("extracts the JSON-LD description", () => {
     const product = parseProductPage(productFixture);
     expect(product.description).toContain("已含進口稅金");

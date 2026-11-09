@@ -14,7 +14,6 @@ import * as onegotoys from "../lib/scrapers/onegotoys";
 import * as scctoys from "../lib/scrapers/scctoys";
 import * as jigk from "../lib/scrapers/jigk";
 import { isBalancePaymentListing, type ScrapedProduct } from "../lib/scrapers/types";
-import { toListingPrices } from "../lib/pricing";
 
 const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
@@ -201,8 +200,7 @@ async function main() {
           await upsertListing(db, {
             distributor: source.id,
             name: product.name,
-            // 標價改存全款價；訂金另存，永不參與比價
-            ...toListingPrices(product),
+            price: product.price,
             currency: "TWD",
             stockStatus: product.stockStatus,
             sourceUrl: url,
