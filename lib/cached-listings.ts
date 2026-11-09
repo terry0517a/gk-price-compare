@@ -8,9 +8,10 @@ import {
 import type { ContentRating } from "./matching";
 
 // 首頁區塊與篩選選單計數：資料一天才抓一次，不必每個訪客都重查資料庫。
-// 一小時自動重算；後台審核寫入後呼叫 invalidateListingsCache 立即更新
+// 一天自動重算一次（每次重算約讀 100 萬列，一小時一次會逼近 Turso 免費每月 5 億列讀取額度）；
+// 後台審核寫入後呼叫 invalidateListingsCache 立即更新
 export const LISTINGS_TAG = "listings";
-const CACHE_SECONDS = 3600;
+const CACHE_SECONDS = 86400;
 
 // 首頁背景裝飾用的招牌角色（海報型素材不適合當背景，耿鬼棚拍圖融合最好）
 const ICONIC_CHARACTERS = ["耿鬼", "悟空", "魯夫", "可達鴨", "佐助", "皮卡丘"];
