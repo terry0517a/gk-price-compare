@@ -1,4 +1,4 @@
-import type { ProductVariant } from "./scrapers/types";
+import type { ProductVariant, ScrapedProduct } from "./scrapers/types";
 
 // 版本付款類型：比價只能用全款價，訂金永遠不跟全款比（2026-11-06 使用者指示）
 export type PaymentKind = "deposit" | "full" | "balance" | "unspecified";
@@ -91,4 +91,14 @@ export function derivePrices(price: number, variants: ProductVariant[] | null): 
   const depositPool = fullPrice === null ? resolved : resolved.filter((r) => r.full === fullPrice);
   const depositPrice = minOrNull(depositPool.flatMap((r) => (r.deposit === null ? [] : [r.deposit])));
   return { fullPrice, depositPrice };
+}
+
+// 入庫用：price 改存全款價；全款未知時保留原始標價（多半是訂金），但 fullPrice 為 null、不進比價
+export function toListingPrices(scraped: Pick<ScrapedProduct, "price" | "variants">): {
+  price: number;
+  fullPrice: number | null;
+  depositPrice: number | null;
+} {
+  const { fullPrice, depositPrice } = derivePrices(scraped.price, scraped.variants);
+  return { price: fullPrice ?? scraped.price, fullPrice, depositPrice };
 }

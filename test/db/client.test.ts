@@ -35,6 +35,9 @@ import {
 
 function makeListing(overrides: Partial<Listing> = {}): Listing {
   return {
+    // 全款價預設跟著標價（一般現貨商品）；測試要訂金情境時明確覆寫
+    fullPrice: overrides.price ?? 1000,
+    depositPrice: null,
     distributor: "kytoyscollection",
     name: "測試商品",
     price: 1000,
@@ -183,6 +186,43 @@ describe("db client", () => {
     const history = await getPriceHistory(db, row.id);
     expect(history).toHaveLength(2);
     expect(history.map((h) => h.price)).toEqual([1000, 1200]);
+  });
+
+  it("round-trips fullPrice and depositPrice", async () => {
+    await upsertListing(db, makeListing({ sourceUrl: "https://example.com/fd", price: 9120, fullPrice: 9120, depositPrice: 4320 }));
+    await upsertListing(db, makeListing({ sourceUrl: "https://example.com/d", price: 500, fullPrice: null, depositPrice: 500 }));
+    const rows = await getAllListings(db);
+    const fd = rows.find((r) => r.sourceUrl.endsWith("/fd"))!;
+    const d = rows.find((r) => r.sourceUrl.endsWith("/d"))!;
+    expect([fd.fullPrice, fd.depositPrice]).toEqual([9120, 4320]);
+    expect([d.fullPrice, d.depositPrice]).toEqual([null, 500]);
+    const summary = await getListingsSummary(db);
+    expect(summary.find((r) => r.sourceUrl.endsWith("/fd"))?.depositPrice).toBe(4320);
+  });
+
+  it("upsert marks the listing's prices as parsed", async () => {
+    await upsertListing(db, makeListing({ sourceUrl: "https://example.com/pp" }));
+    const r = await db.execute("SELECT price_parsed_at FROM listings");
+    expect(r.rows[0].price_parsed_at).toBe("2026-10-08T00:00:00.000Z");
+  });
+
+  it("price snapshots record only full prices, with basis 'full'", async () => {
+    await upsertListing(db, makeListing({ sourceUrl: "https://example.com/s1", price: 9120, fullPrice: 9120, depositPrice: 4320 }));
+    await upsertListing(db, makeListing({ sourceUrl: "https://example.com/s2", price: 500, fullPrice: null, depositPrice: 500 }));
+    await recordPriceSnapshots(db);
+    const rows = await db.execute("SELECT listing_id, price, basis FROM price_history");
+    expect(rows.rows.map((r) => [Number(r.price), r.basis])).toEqual([[9120, "full"]]);
+  });
+
+  it("price history ignores legacy (possibly deposit) snapshots", async () => {
+    await upsertListing(db, makeListing({ sourceUrl: "https://example.com/lg", price: 9120, fullPrice: 9120 }));
+    const [row] = await getAllListings(db);
+    await db.execute({
+      sql: "INSERT INTO price_history (listing_id, price, stock_status, recorded_at, basis) VALUES (?, 4320, 'in_stock', '2026-10-01T00:00:00.000Z', 'legacy')",
+      args: [row.id],
+    });
+    await recordPriceSnapshots(db);
+    expect((await getPriceHistory(db, row.id)).map((h) => h.price)).toEqual([9120]);
   });
 
   it("new general listings start pending; suggestive/adult auto-approve; re-upsert preserves approval", async () => {
@@ -361,6 +401,42 @@ describe("db client", () => {
     const rows = (await getAllListings(migrated)).sort((x, y) => x.id - y.id);
     expect(rows[0].contentRating).toBe("adult");
     expect(rows[1].contentRating).toBe("general");
+  });
+
+  it("migrates price columns: existing rows unparsed, existing history marked legacy", async () => {
+    const file = path.join(os.tmpdir(), `gk-legacy-price-${Date.now()}-${Math.random()}.db`);
+    const legacy = createClient({ url: `file:${file}` });
+    await legacy.executeMultiple(`
+      CREATE TABLE listings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        distributor TEXT NOT NULL,
+        name TEXT NOT NULL,
+        price REAL NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'TWD',
+        stock_status TEXT NOT NULL,
+        source_url TEXT NOT NULL,
+        image_url TEXT,
+        scraped_at TEXT NOT NULL,
+        UNIQUE(distributor, source_url)
+      );
+      CREATE TABLE price_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        listing_id INTEGER NOT NULL,
+        price REAL NOT NULL,
+        stock_status TEXT NOT NULL,
+        recorded_at TEXT NOT NULL
+      );
+      INSERT INTO listings (distributor, name, price, stock_status, source_url, scraped_at)
+      VALUES ('kytoyscollection', '舊商品', 4320, 'preorder', 'https://example.com/a', '2026-10-08T00:00:00.000Z');
+      INSERT INTO price_history (listing_id, price, stock_status, recorded_at) VALUES (1, 4320, 'preorder', '2026-10-08T00:00:00.000Z');
+    `);
+    legacy.close();
+
+    const migrated = await createDb(`file:${file}`);
+    const row = (await migrated.execute("SELECT full_price, deposit_price, price_parsed_at FROM listings")).rows[0];
+    expect([row.full_price, row.deposit_price, row.price_parsed_at]).toEqual([null, null, null]);
+    const h = (await migrated.execute("SELECT basis FROM price_history")).rows[0];
+    expect(h.basis).toBe("legacy");
   });
 });
 

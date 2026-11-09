@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { classifyPayment, derivePrices } from "../lib/pricing";
+import { classifyPayment, derivePrices, toListingPrices } from "../lib/pricing";
 
 const v = (label: string, price: number) => ({ label, price });
 
@@ -150,5 +150,25 @@ describe("derivePrices", () => {
 
   it("只有比例版本（無付款字樣）→ 全款取最低版本價", () => {
     expect(derivePrices(3000, [v("1/6", 3000), v("1/4", 5000)])).toEqual({ fullPrice: 3000, depositPrice: null });
+  });
+});
+
+describe("toListingPrices", () => {
+  const base = { name: "x", stockStatus: "preorder" as const, imageUrl: null, description: null };
+
+  it("標價改存全款價", () => {
+    expect(toListingPrices({ ...base, price: 4320, variants: [v("訂金", 4320), v("全款", 9120)] })).toEqual({
+      price: 9120,
+      fullPrice: 9120,
+      depositPrice: 4320,
+    });
+  });
+
+  it("全款未知時標價保留原值（訂金），但 fullPrice 為 null", () => {
+    expect(toListingPrices({ ...base, price: 500, variants: [v("訂金", 500), v("訂金(含運)", 600)] })).toEqual({
+      price: 500,
+      fullPrice: null,
+      depositPrice: 500,
+    });
   });
 });
