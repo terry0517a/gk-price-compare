@@ -101,6 +101,13 @@ export async function createDb(url: string, authToken?: string): Promise<Client>
 
 // Turso 免費額度用完時一切寫入都被擋，連 CREATE TABLE IF NOT EXISTS 也是（2026-11-08 實測）：
 // 資料表已存在就略過建表、照常提供讀取，否則網站每次冷啟動都直接失敗
+const writeBlockedClients = new WeakSet<Client>();
+
+/** 這個連線在建表時就被 Turso 擋下寫入（額度用完）：爬蟲腳本據此直接失敗，不白跑 */
+export function isWriteBlocked(client: Client): boolean {
+  return writeBlockedClients.has(client);
+}
+
 export async function ensureSchema(client: Client): Promise<void> {
   try {
     await client.executeMultiple(SCHEMA_SQL);
@@ -111,6 +118,7 @@ export async function ensureSchema(client: Client): Promise<void> {
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'listings'",
     );
     if (existing.rows.length === 0) throw err;
+    writeBlockedClients.add(client);
     console.warn("資料庫寫入被擋（額度用完），略過建表與升級，以唯讀模式繼續");
   }
 }

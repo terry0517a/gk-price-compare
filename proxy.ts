@@ -1,4 +1,21 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+
+// 固定時間比對：先雜湊成等長再比，避免從回應時間推測密碼長度或內容
+function safeEqual(a: string, b: string): boolean {
+  const ha = createHash("sha256").update(a).digest();
+  const hb = createHash("sha256").update(b).digest();
+  return timingSafeEqual(ha, hb);
+}
+
+// 需要後台密碼的路徑：後台本身，以及會耗用 Vercel 額度、寫資料庫的手動抓取
+export function isAdminPath(pathname: string): boolean {
+  return (
+    pathname.startsWith("/admin") ||
+    pathname.startsWith("/api/admin") ||
+    pathname.startsWith("/api/scrape")
+  );
+}
 
 function isAuthorized(request: NextRequest, user: string, password: string): boolean {
   const authHeader = request.headers.get("authorization");
@@ -15,7 +32,10 @@ function isAuthorized(request: NextRequest, user: string, password: string): boo
 
   const requestUser = decoded.slice(0, separatorIndex);
   const requestPassword = decoded.slice(separatorIndex + 1);
-  return requestUser === user && requestPassword === password;
+  // 兩個都要比完（不短路），回應時間才不會洩漏是帳號錯還是密碼錯
+  const userOk = safeEqual(requestUser, user);
+  const passwordOk = safeEqual(requestPassword, password);
+  return userOk && passwordOk;
 }
 
 export function proxy(request: NextRequest) {
@@ -24,7 +44,7 @@ export function proxy(request: NextRequest) {
   // 管理後台（/admin、/api/admin）走獨立的第二層密碼：
   // - 未設定 ADMIN_USER/ADMIN_PASSWORD 時一律回 404（對外不暴露後台存在）
   // - 密碼與站台密碼分開，之後把站台密碼分享給朋友也不會洩漏後台
-  if (pathname.startsWith("/admin") || pathname.startsWith("/api/admin")) {
+  if (isAdminPath(pathname)) {
     const adminUser = process.env.ADMIN_USER;
     const adminPassword = process.env.ADMIN_PASSWORD;
     if (!adminUser || !adminPassword) {

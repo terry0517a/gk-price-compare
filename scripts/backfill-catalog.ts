@@ -1,7 +1,13 @@
 // 全目錄回填：一家一家把代理商的全部商品抓進資料庫（每晚一批，禮貌節流）。
 // 用法：npx tsx scripts/backfill-catalog.ts [--distributor=ID] [--batch=250]
 // 預設「四家並行」：每晚每家各抓一批（各自節流互不影響），最後統一彙整配對。
-import { getDb, getAllListings, upsertListing, upsertBackfillProgress } from "../lib/db/client";
+import {
+  getDb,
+  getAllListings,
+  upsertListing,
+  upsertBackfillProgress,
+  isWriteBlocked,
+} from "../lib/db/client";
 import { detectSeries, detectRating } from "../lib/matching";
 import { enrichAndMatch, reviewStatusFor } from "../lib/scrape-runner";
 import * as kytoyscollection from "../lib/scrapers/kytoyscollection";
@@ -158,6 +164,10 @@ async function main() {
   const batch = Number(process.argv.find((a) => a.startsWith("--batch="))?.split("=")[1] ?? 250);
 
   const db = await getDb();
+  if (isWriteBlocked(db)) {
+    console.error("資料庫寫入被擋（Turso 免費寫入額度用完），本批回填不會存進任何資料，直接以失敗結束。");
+    process.exit(1);
+  }
   const existing = new Set((await getAllListings(db)).map((l) => l.sourceUrl));
 
   const sources = distArg ? SOURCES.filter((s) => s.id === distArg) : SOURCES;
@@ -186,6 +196,8 @@ async function main() {
   }
 
   // 階段二：四家「並行」各吃各的批（每家內部仍節流，對單一店家的壓力不變）
+  let totalOk = 0;
+  let totalFail = 0;
   async function runJob({ source, todo }: { source: CatalogSource; todo: string[] }) {
     let ok = 0;
     let fail = 0;
@@ -224,9 +236,17 @@ async function main() {
       await sleep(THROTTLE_MS);
     }
     console.log(`${source.id} 本批完成 ok=${ok} skipped=${skipped} fail=${fail}`);
+    totalOk += ok;
+    totalFail += fail;
   }
 
   await Promise.all(jobs.map(runJob));
+
+  // 一筆都沒存進去卻有失敗：讓 GitHub Actions 亮紅燈，不再假裝成功
+  if (totalOk === 0 && totalFail > 0) {
+    console.error("本批回填沒有任何一筆成功寫入，以失敗結束。");
+    process.exit(1);
+  }
 
   // 階段三：統一彙整（作品標記、同款配對、價格快照）
   const enrichment = await enrichAndMatch(db);

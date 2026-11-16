@@ -193,7 +193,7 @@ export default async function HomePage({ searchParams }: PageProps) {
         {facets.total === 0 ? (
           <div className="glass rounded-xl p-10 text-center text-slate-400">
             <p className="text-sm">
-              目前沒有資料，請先訪問 <code className="text-sky-400">/api/scrape</code> 觸發抓取。
+              目前沒有資料，請等每日排程抓取完成。
             </p>
           </div>
         ) : (
