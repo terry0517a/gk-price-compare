@@ -154,7 +154,7 @@ const SOURCES: CatalogSource[] = [
     id: "scctoys",
     origin: "https://www.scctoys.com.tw",
     allUrls: async () =>
-      scctoys.extractProductUrlsFromSitemap(await get("https://www.scctoys.com.tw/sitemap.xml")),
+      scctoys.extractProductUrlsFromSitemap(await scctoys.fetchProductSitemap(get)),
     parse: scctoys.parseProductPage,
   },
 ];

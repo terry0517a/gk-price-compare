@@ -3,9 +3,22 @@
 // 取最近異動的商品。商品頁有 schema.org Product JSON-LD，價格為最低版本價。
 import { normalizeDescription, type ScrapedProduct } from "./types";
 import { findProductJsonLd, metaContent } from "./jsonld";
-import { newestByLastmod, parseSitemapEntries } from "./sitemap";
+import { newestByLastmod, parseSitemapEntries, parseSitemapIndex } from "./sitemap";
 
 const isProductUrl = (u: string) => u.includes("/products/");
+
+export const SITEMAP_URL = "https://www.scctoys.com.tw/sitemap.xml";
+
+// 2026-11 起 sitemap.xml 變成索引（分 zh-hant／default 兩個語系子 sitemap），
+// 直接解析索引會抓到 0 筆商品且不報錯。遇到索引就改抓繁中子 sitemap。
+export async function fetchProductSitemap(get: (url: string) => Promise<string>): Promise<string> {
+  const xml = await get(SITEMAP_URL);
+  if (!/<sitemapindex[\s>]/.test(xml)) return xml;
+  const children = parseSitemapIndex(xml);
+  const child = children.find((u) => u.includes("locale=zh-hant")) ?? children[0];
+  if (!child) throw new Error("SCC sitemap 索引裡沒有子 sitemap");
+  return get(child);
+}
 
 export function extractProductUrlsFromSitemap(xml: string, limit = Infinity): string[] {
   return newestByLastmod(parseSitemapEntries(xml), limit, isProductUrl);

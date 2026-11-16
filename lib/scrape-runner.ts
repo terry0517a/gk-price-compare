@@ -136,7 +136,7 @@ const DISTRIBUTORS: Distributor[] = [
     id: "scctoys",
     // Shopline 分類頁是前端渲染；sitemap 兩萬八千筆含 lastmod，取最近異動的一批
     listProductUrls: async () =>
-      scctoys.extractProductUrlsFromSitemap(await fetchHtml("https://www.scctoys.com.tw/sitemap.xml"), 60),
+      scctoys.extractProductUrlsFromSitemap(await scctoys.fetchProductSitemap(fetchHtml), 60),
     parseProductPage: scctoys.parseProductPage,
   },
   {

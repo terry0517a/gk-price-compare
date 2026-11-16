@@ -3,7 +3,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseProductPage as parseEasyStore, extractProductJson } from "../../lib/scrapers/kytoyscollection";
 import { extractProductUrls as extractOnegotoysUrls } from "../../lib/scrapers/onegotoys";
-import { parseProductPage as parseScc, extractProductUrlsFromSitemap as sccSitemapUrls } from "../../lib/scrapers/scctoys";
+import {
+  parseProductPage as parseScc,
+  extractProductUrlsFromSitemap as sccSitemapUrls,
+  fetchProductSitemap as fetchSccSitemap,
+} from "../../lib/scrapers/scctoys";
 import { parseProductPage as parseJigk, extractItemUrlsFromSitemap as jigkSitemapUrls } from "../../lib/scrapers/jigk";
 import { parseSitemapEntries, newestByLastmod } from "../../lib/scrapers/sitemap";
 
@@ -66,6 +70,28 @@ describe("SCC 玩具屋 scctoys（Shopline）", () => {
     const urls = sccSitemapUrls(fx("scctoys-sitemap.xml"), 5);
     expect(urls).toHaveLength(5);
     for (const u of urls) expect(u).toMatch(/^https:\/\/www\.scctoys\.com\.tw\/products\//);
+  });
+
+  it("sitemap 變成索引時改抓繁中子 sitemap", async () => {
+    const index = `<?xml version="1.0"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <sitemap><loc>https://www.scctoys.com.tw/sitemap.xml?locale=zh-hant</loc></sitemap>
+  <sitemap><loc>https://www.scctoys.com.tw/sitemap.xml?locale=default</loc></sitemap>
+</sitemapindex>`;
+    const requested: string[] = [];
+    const xml = await fetchSccSitemap(async (u) => {
+      requested.push(u);
+      return u.endsWith("sitemap.xml") ? index : fx("scctoys-sitemap.xml");
+    });
+    expect(requested).toEqual([
+      "https://www.scctoys.com.tw/sitemap.xml",
+      "https://www.scctoys.com.tw/sitemap.xml?locale=zh-hant",
+    ]);
+    expect(sccSitemapUrls(xml, 5)).toHaveLength(5);
+  });
+
+  it("sitemap 不是索引時直接用", async () => {
+    const xml = await fetchSccSitemap(async () => fx("scctoys-sitemap.xml"));
+    expect(sccSitemapUrls(xml, 5)).toHaveLength(5);
   });
 });
 
