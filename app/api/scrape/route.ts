@@ -11,7 +11,11 @@ export const maxDuration = 300;
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const limitParam = url.searchParams.get("limit");
-  const limit = limitParam ? Number(limitParam) : undefined;
+  const limit = limitParam === null ? undefined : Number(limitParam);
+  // limit=0 或亂填會被當成「不限筆數」抓全部，一律擋下
+  if (limit !== undefined && (!Number.isInteger(limit) || limit <= 0)) {
+    return NextResponse.json({ error: "limit 必須是正整數" }, { status: 400 });
+  }
   const distributor = url.searchParams.get("distributor") ?? undefined;
   const mode = url.searchParams.get("mode");
 

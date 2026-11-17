@@ -27,13 +27,16 @@ const THROTTLE_MS = 1200; // 全量回填用更慢的節流，對店家更禮貌
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// 5xx 與連線錯誤重試兩次（GK國度 sitemap 索引偶發 504）
+const FETCH_TIMEOUT_MS = 60_000;
+
+// 5xx、逾時與連線錯誤重試兩次（GK國度 sitemap 索引偶發 504）
 async function get(url: string): Promise<string> {
   const delays = [2000, 5000];
   for (let attempt = 0; ; attempt++) {
     try {
-      const res = await fetch(url, { headers: { "User-Agent": UA } });
-      if (res.ok) return res.text();
+      // 逾時上限：對方不回應時不能無限等（曾卡住整批 10 分鐘以上）
+      const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+      if (res.ok) return await res.text();
       if (res.status < 500 || attempt >= delays.length) throw new Error(`HTTP ${res.status}`);
     } catch (err) {
       if (attempt >= delays.length) throw err;

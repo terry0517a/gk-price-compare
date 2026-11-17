@@ -43,8 +43,13 @@ const RETRY_DELAYS_MS = [2000, 5000];
 async function fetchHtml(url: string): Promise<string> {
   for (let attempt = 0; ; attempt++) {
     try {
-      const res = await fetch(url, { headers: { "User-Agent": USER_AGENT } });
-      if (res.ok) return res.text();
+      // 逾時上限：對方不回應時不能無限等（GK國度曾卡住 10 分鐘以上）。
+      // SCC 的 sitemap 約 11MB，給足 60 秒
+      const res = await fetch(url, {
+        headers: { "User-Agent": USER_AGENT },
+        signal: AbortSignal.timeout(60_000),
+      });
+      if (res.ok) return await res.text();
       if (res.status < 500 || attempt >= RETRY_DELAYS_MS.length) {
         throw new Error(`Failed to fetch ${url}: ${res.status}`);
       }

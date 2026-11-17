@@ -23,4 +23,10 @@ describe("scrape route", () => {
     await GET(new Request("http://localhost/api/scrape?mode=enrich"));
     expect(invalidate).toHaveBeenCalledTimes(1);
   });
+
+  it.each(["0", "-1", "abc", "1.5", ""])("limit=%s 不抓取，回 400", async (v) => {
+    const res = await GET(new Request(`http://localhost/api/scrape?limit=${v}`));
+    expect(res.status).toBe(400);
+    expect(invalidate).not.toHaveBeenCalled();
+  });
 });
