@@ -27,13 +27,30 @@ body {
 
 .glass-hover {
   transition:
-    border-color 0.15s ease,
-    transform 0.15s ease;
+    border-color 0.2s ease,
+    transform 0.25s cubic-bezier(0.2, 0.7, 0.2, 1),
+    box-shadow 0.25s ease;
 }
 
 .glass-hover:hover {
   border-color: rgba(56, 189, 248, 0.45);
-  transform: translateY(-2px);
+  transform: translateY(-4px);
+  box-shadow:
+    0 14px 32px -16px rgba(56, 189, 248, 0.45),
+    0 0 0 1px rgba(56, 189, 248, 0.08);
+}
+
+.glass-hover:active {
+  transform: translateY(-1px);
+}
+
+/* 卡片圖片：滑過時緩慢放大 */
+.card-img {
+  transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.group:hover .card-img {
+  transform: scale(1.06);
 }
 
 /* 分隔線：低調的細線 */
@@ -95,7 +112,83 @@ body {
   inset: 0 0 auto 0;
   height: 2px;
   z-index: 50;
-  background: linear-gradient(90deg, #0ea5e9, #6366f1 55%, transparent 90%);
+  background: linear-gradient(90deg, #0ea5e9, #6366f1, #0ea5e9, #6366f1);
+  background-size: 300% 100%;
+  animation: accent-flow 8s linear infinite;
+}
+
+/* 色帶緩慢流動 */
+@keyframes accent-flow {
+  to {
+    background-position: 300% 0;
+  }
+}
+
+/* ── 捲動進場（motion-root.tsx 加上 motion-ready 後才生效）── */
+
+[data-reveal] {
+  transition:
+    opacity 0.55s ease-out,
+    transform 0.55s cubic-bezier(0.2, 0.7, 0.2, 1),
+    border-color 0.2s ease,
+    box-shadow 0.25s ease;
+  transition-delay: calc(var(--i, 0) * 60ms);
+}
+
+.motion-ready [data-reveal]:not(.is-visible) {
+  opacity: 0;
+  transform: translateY(18px);
+}
+
+/* 進場完成後滑過不要再等錯開的延遲 */
+[data-reveal].is-visible:hover {
+  transition-delay: 0s;
+}
+
+/* Hero 文字：載入時由上而下依序浮現 */
+.hero-in > * {
+  animation: fade-in 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.hero-in > :nth-child(2) {
+  animation-delay: 0.08s;
+}
+.hero-in > :nth-child(3) {
+  animation-delay: 0.16s;
+}
+
+/* 「省 xxx」：輕微發光呼吸，吸引目光但不閃爍 */
+@keyframes save-glow {
+  50% {
+    text-shadow: 0 0 10px rgba(52, 211, 153, 0.55);
+  }
+}
+.save-badge {
+  animation: save-glow 2.8s ease-in-out infinite;
+}
+
+/* ── 頂欄：捲離頂端後變成霧面固定列（桌機；手機頂欄兩行，固定會吃掉太多畫面）── */
+
+.site-header {
+  transition:
+    background-color 0.25s ease,
+    box-shadow 0.25s ease,
+    padding 0.25s ease;
+}
+
+@media (min-width: 640px) {
+  .site-header {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  [data-scrolled] .site-header {
+    padding-top: 0.5rem;
+    padding-bottom: 0.5rem;
+    background-color: rgba(11, 14, 20, 0.78);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 1px 0 rgba(148, 163, 184, 0.12);
+  }
 }
 
 /* ── 小型大寫標籤（區塊眉標）─────────────────── */
@@ -115,6 +208,7 @@ body {
   inset: 0;
   background-image: radial-gradient(rgba(148, 163, 184, 0.16) 1px, transparent 1px);
   background-size: 22px 22px;
+  animation: grid-pan 6s linear infinite;
   mask-image: linear-gradient(to bottom, black 0%, transparent 85%);
   -webkit-mask-image: linear-gradient(to bottom, black 0%, transparent 85%);
 }
@@ -126,6 +220,28 @@ body {
   right: -120px;
   top: -140px;
   background: radial-gradient(ellipse closest-side, rgba(14, 165, 233, 0.14), transparent);
+  animation: glow-breathe 9s ease-in-out infinite;
+}
+
+@keyframes glow-breathe {
+  50% {
+    opacity: 0.55;
+    transform: translate(-40px, 20px) scale(1.08);
+  }
+}
+
+/* 點陣網格緩慢平移，像雷達掃描背景 */
+@keyframes grid-pan {
+  to {
+    background-position: 22px 22px;
+  }
+}
+
+/* 背景雕像：極慢的漂浮 */
+@keyframes figure-float {
+  50% {
+    transform: translateY(-14px) scale(1.03);
+  }
 }
 
 .backdrop-figure {
@@ -133,6 +249,7 @@ body {
   aspect-ratio: 1;
   object-fit: cover;
   filter: saturate(0.75) brightness(0.85) contrast(1.02);
+  animation: figure-float 12s ease-in-out infinite;
   mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, black 42%, transparent 73%);
   -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, black 42%, transparent 73%);
 }
@@ -147,6 +264,8 @@ body {
 }
 
 .backdrop-figure-2 {
+  animation-duration: 15s;
+  animation-delay: -5s;
   width: 300px;
   right: 24%;
   top: 40px;
@@ -223,13 +342,31 @@ body {
   display: none;
 }
 
+/* 系統設定「減少動態效果」：關掉所有動畫與進場，內容直接顯示 */
 @media (prefers-reduced-motion: reduce) {
   .rise-in,
   .skeleton,
-  .live-dot {
+  .live-dot,
+  .accent-line,
+  .hero-in > *,
+  .save-badge,
+  .hero-glow,
+  .dot-grid,
+  .backdrop-figure {
     animation: none !important;
   }
-  .glass-hover {
+  .glass-hover,
+  .card-img,
+  .site-header,
+  [data-reveal] {
     transition: none !important;
+  }
+  .motion-ready [data-reveal]:not(.is-visible) {
+    opacity: 1;
+    transform: none;
+  }
+  .glass-hover:hover,
+  .group:hover .card-img {
+    transform: none;
   }
 }

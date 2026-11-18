@@ -18,7 +18,7 @@ import SiteFooter from "../../site-footer";
 export const dynamic = "force-dynamic";
 
 function formatTime(iso: string): string {
-  return new Date(iso).toLocaleString("zh-TW", { dateStyle: "short", timeStyle: "short" });
+  return new Date(iso).toLocaleString("zh-TW", { timeZone: "Asia/Taipei", dateStyle: "short", timeStyle: "short" });
 }
 
 interface PageProps {
@@ -175,7 +175,7 @@ export default async function ItemPage({ params }: PageProps) {
                 <ul className="mt-2 space-y-1 text-[11px] text-slate-400">
                   {history.map((p) => (
                     <li key={p.recordedAt}>
-                      {new Date(p.recordedAt).toLocaleDateString("zh-TW")}　NT$ {p.price.toLocaleString()}（{p.stockStatus === "in_stock" ? "現貨" : p.stockStatus === "preorder" ? "預購" : "售完"}）
+                      {new Date(p.recordedAt).toLocaleDateString("zh-TW", { timeZone: "Asia/Taipei" })}　NT$ {p.price.toLocaleString()}（{p.stockStatus === "in_stock" ? "現貨" : p.stockStatus === "preorder" ? "預購" : "售完"}）
                     </li>
                   ))}
                 </ul>

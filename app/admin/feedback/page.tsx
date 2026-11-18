@@ -52,7 +52,7 @@ export default async function AdminFeedbackPage() {
                           {entry.message}
                         </p>
                         <p className="mt-2 text-[11px] text-slate-500">
-                          {new Date(entry.createdAt).toLocaleString("zh-TW")}
+                          {new Date(entry.createdAt).toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })}
                         </p>
                       </li>
                     ))}
@@ -73,7 +73,7 @@ export default async function AdminFeedbackPage() {
                       {entry.message}
                     </p>
                     <p className="mt-2 text-[11px] text-slate-500">
-                      {new Date(entry.createdAt).toLocaleString("zh-TW")}
+                      {new Date(entry.createdAt).toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })}
                       {entry.contact && (
                         <span className="ml-2 text-sky-400">聯絡方式：{entry.contact}</span>
                       )}

@@ -118,7 +118,7 @@ export default async function ProgressPage() {
 
         {lastUpdate && (
           <p className="mt-4 text-[11px] text-slate-500">
-            全站總數最後統計：{new Date(lastUpdate).toLocaleString("zh-TW")}
+            全站總數最後統計：{new Date(lastUpdate).toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })}
           </p>
         )}
 

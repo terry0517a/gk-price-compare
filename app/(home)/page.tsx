@@ -10,6 +10,7 @@ import { DISTRIBUTOR_INFO, distributorLabel } from "@/lib/distributors";
 import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
 import ListingsBrowser from "../listings-browser";
 import HeroBackdrop from "../hero-backdrop";
+import CountUp from "../count-up";
 import SiteHeader, { PAGE_WIDTH, PAGE_GUTTER } from "../site-header";
 import SiteFooter from "../site-footer";
 
@@ -17,16 +18,18 @@ export const dynamic = "force-dynamic";
 
 const stripPrefix = (name: string) => name.replace(/^(【[^】]*】\s*)+/, "");
 
-function MiniCard({ listing }: { listing: ListingSummary }) {
+function MiniCard({ listing, index }: { listing: ListingSummary; index: number }) {
   return (
     <Link
       href={`/item/${listing.id}`}
-      className="glass glass-hover w-40 shrink-0 overflow-hidden rounded-xl sm:w-44"
+      data-reveal
+      style={{ "--i": index % 8 } as React.CSSProperties}
+      className="glass glass-hover group w-40 shrink-0 overflow-hidden rounded-xl sm:w-44"
     >
       <div className="relative aspect-square overflow-hidden bg-[#0d1119]">
         {listing.imageUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={listing.imageUrl} alt={listing.name} loading="lazy" className="h-full w-full object-cover" />
+          <img src={listing.imageUrl} alt={listing.name} loading="lazy" className="card-img h-full w-full object-cover" />
         ) : (
           <div className="flex h-full w-full items-center justify-center text-xs text-slate-600">無圖片</div>
         )}
@@ -49,7 +52,7 @@ function MiniCard({ listing }: { listing: ListingSummary }) {
 
 function SectionHead({ overline, title, note }: { overline: string; title: string; note?: string }) {
   return (
-    <div className="mb-3 flex items-baseline gap-3">
+    <div data-reveal className="mb-3 flex items-baseline gap-3">
       <div>
         <p className="overline-label">{overline}</p>
         <h2 className="mt-0.5 text-lg font-semibold text-slate-100">{title}</h2>
@@ -83,6 +86,8 @@ export default async function HomePage({ searchParams }: PageProps) {
 
   const lastUpdated = facets.lastScrapedAt
     ? new Date(facets.lastScrapedAt).toLocaleString("zh-TW", {
+        // 伺服器在 UTC，不指定時區會顯示成慢 8 小時的時間
+        timeZone: "Asia/Taipei",
         dateStyle: "short",
         timeStyle: "short",
       })
@@ -96,12 +101,12 @@ export default async function HomePage({ searchParams }: PageProps) {
     <main className={`relative mx-auto ${PAGE_WIDTH} ${PAGE_GUTTER} pb-12`}>
 
       {/* 精簡 hero */}
-      <header className="pb-5 pt-7 sm:pt-9">
+      <header className="hero-in pb-5 pt-7 sm:pt-9">
         <h1 className="max-w-xl text-xl font-bold leading-tight tracking-tight text-slate-50 sm:text-2xl">
           一站掌握 GK 雕像全代理商價格與庫存
         </h1>
         <p className="mt-2 text-xs text-slate-500">
-          追蹤 {facets.total} 件商品 · {Object.keys(DISTRIBUTOR_INFO).length} 家代理商 ·{" "}
+          追蹤 <CountUp value={facets.total} /> 件商品 · {Object.keys(DISTRIBUTOR_INFO).length} 家代理商 ·{" "}
           <span className="live-dot mx-0.5 align-middle" /> 最後掃描 {lastUpdated}
         </p>
 
@@ -136,8 +141,8 @@ export default async function HomePage({ searchParams }: PageProps) {
             <section className="mb-9">
               <SectionHead overline="Featured" title="精選門面" />
               <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1.5">
-                {featured.map((l) => (
-                  <MiniCard key={l.id} listing={l} />
+                {featured.map((l, i) => (
+                  <MiniCard key={l.id} listing={l} index={i} />
                 ))}
               </div>
             </section>
@@ -147,16 +152,22 @@ export default async function HomePage({ searchParams }: PageProps) {
             <section className="mb-9">
               <SectionHead overline="Compare" title="可比價商品" note="同一件商品，兩家價格直接比" />
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {pairs.map((p) => {
+                {pairs.map((p, i) => {
                   const cheap = p.a.price <= p.b.price ? p.a : p.b;
                   const dear = p.a.price <= p.b.price ? p.b : p.a;
                   const diff = dear.price - cheap.price;
                   return (
-                    <Link key={`${p.a.id}-${p.b.id}`} href={`/item/${cheap.id}`} className="glass glass-hover flex gap-3 rounded-xl p-3">
+                    <Link
+                      key={`${p.a.id}-${p.b.id}`}
+                      href={`/item/${cheap.id}`}
+                      data-reveal
+                      style={{ "--i": i % 6 } as React.CSSProperties}
+                      className="glass glass-hover group flex gap-3 rounded-xl p-3"
+                    >
                       <div className="h-20 w-20 shrink-0 overflow-hidden rounded-lg bg-[#0d1119]">
                         {cheap.imageUrl && (
                           // eslint-disable-next-line @next/next/no-img-element
-                          <img src={cheap.imageUrl} alt={cheap.name} loading="lazy" className="h-full w-full object-cover" />
+                          <img src={cheap.imageUrl} alt={cheap.name} loading="lazy" className="card-img h-full w-full object-cover" />
                         )}
                       </div>
                       <div className="min-w-0 flex-1">
@@ -166,7 +177,7 @@ export default async function HomePage({ searchParams }: PageProps) {
                         </p>
                         <p className="text-xs text-slate-500">
                           {distributorLabel(dear.distributor)} NT$ {dear.price.toLocaleString()}
-                          {diff > 0 && <span className="ml-1.5 text-emerald-400">省 {diff.toLocaleString()}</span>}
+                          {diff > 0 && <span className="save-badge ml-1.5 text-emerald-400">省 {diff.toLocaleString()}</span>}
                         </p>
                       </div>
                     </Link>
@@ -179,8 +190,8 @@ export default async function HomePage({ searchParams }: PageProps) {
           <section className="mb-9">
             <SectionHead overline="New" title="最新上架" />
             <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1.5">
-              {newest.map((l) => (
-                <MiniCard key={l.id} listing={l} />
+              {newest.map((l, i) => (
+                <MiniCard key={l.id} listing={l} index={i} />
               ))}
             </div>
           </section>

@@ -21,7 +21,7 @@ export const PAGE_GUTTER = "px-4 sm:px-6 lg:px-10";
 // 搜尋送出後回到首頁以 ?q= 過濾；點 LOGO 回到未篩選的首頁
 export default function SiteHeader() {
   return (
-    <header className={`w-full pt-5 ${PAGE_GUTTER}`}>
+    <header className={`site-header w-full pt-5 ${PAGE_GUTTER}`}>
       <div className={`mx-auto flex flex-wrap items-center gap-x-4 gap-y-2.5 py-1 sm:flex-nowrap ${PAGE_WIDTH}`}>
       <Link href="/" className="flex shrink-0 items-center gap-2.5 transition hover:opacity-80">
         <LogoMark />

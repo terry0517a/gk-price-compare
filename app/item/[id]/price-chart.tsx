@@ -53,7 +53,7 @@ export default function PriceChart({ points, now }: { points: Point[]; now: numb
   }, [points, now]);
 
   const fmtDate = (iso: string) =>
-    new Date(iso).toLocaleDateString("zh-TW", { month: "numeric", day: "numeric" });
+    new Date(iso).toLocaleDateString("zh-TW", { timeZone: "Asia/Taipei", month: "numeric", day: "numeric" });
 
   function onMove(e: React.MouseEvent<SVGSVGElement>) {
     const rect = svgRef.current?.getBoundingClientRect();

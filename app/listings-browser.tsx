@@ -147,10 +147,13 @@ export default function ListingsBrowser({
           <p className="mb-3 text-xs text-slate-500">
             符合 {total} 件，顯示前 {items.length} 件
           </p>
-          <ul className="rise-in grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
-            {items.map((listing) => (
+          <ul className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
+            {items.map((listing, i) => (
               <li
                 key={listing.id}
+                data-reveal
+                // 每列最多 4 張：依欄位錯開，載入更多的新一批也會依序浮現
+                style={{ "--i": i % 4 } as React.CSSProperties}
                 className="glass glass-hover group overflow-hidden rounded-xl"
               >
                 <Link href={`/item/${listing.id}`} className="block">
@@ -161,7 +164,7 @@ export default function ListingsBrowser({
                         src={listing.imageUrl}
                         alt={listing.name}
                         loading="lazy"
-                        className="h-full w-full object-cover transition duration-200 group-hover:scale-[1.03]"
+                        className="card-img h-full w-full object-cover"
                       />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center text-xs text-slate-600">

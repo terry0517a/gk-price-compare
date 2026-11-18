@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import MotionRoot from "./motion-root";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -27,6 +28,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           把 main 撐到 max-w 上限（正式編譯版在手機上整頁爆版，2026-10-22 事故） */}
       <body className="min-h-full">
         <div className="accent-line" aria-hidden />
+        <MotionRoot />
         {children}
       </body>
     </html>
