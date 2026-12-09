@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { freshDb } from "./db/helpers";
 import {
-  createDb,
   upsertListing,
   getAllListings,
   getMatchesForListing,
@@ -32,7 +32,7 @@ function listing(distributor: string, name: string): Listing {
 
 describe("enrichAndMatch", () => {
   it("fills series/is_adult and rebuilds matches", async () => {
-    const db = await createDb(":memory:");
+    const db = await freshDb();
     await upsertListing(db, listing("kytoyscollection", "【海外現貨】抽象 002 卡卡西阿尼 火影忍者 間諜家家酒"));
     await upsertListing(db, listing("toyer", "【預購】抽象 002 卡卡西阿尼 火影忍者"));
     await upsertListing(db, listing("toystation", "【可動預購】可色色 ROSEIDOL ROSE005"));
@@ -52,7 +52,7 @@ describe("enrichAndMatch", () => {
   });
 
   it("never overwrites a manual rating", async () => {
-    const db = await createDb(":memory:");
+    const db = await freshDb();
     // 名稱看起來無害（自動分級會判 general），但人工已標為性感系
     await upsertListing(db, listing("toyer", "【預購】某工作室 1/6 角色雕像"));
     const [row] = await getAllListings(db);

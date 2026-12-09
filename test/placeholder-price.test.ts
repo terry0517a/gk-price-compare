@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { freshDb } from "./db/helpers";
 import {
-  createDb,
   getAllListings,
   getPriceHistory,
   queryListingsPage,
@@ -105,7 +105,7 @@ describe("reviewStatusFor with a price", () => {
 
 describe("upsertListing and the hidden status", () => {
   it("hides an approved listing when a re-scrape finds only a placeholder price", async () => {
-    const db = await createDb(":memory:");
+    const db = await freshDb();
     const base = makeListing({ sourceUrl: "https://example.com/a" });
     await upsertListing(db, base);
     await upsertListing(db, { ...base, price: 99999, reviewStatus: "hidden" });
@@ -113,7 +113,7 @@ describe("upsertListing and the hidden status", () => {
   });
 
   it("sends a hidden listing back to review once a real price shows up", async () => {
-    const db = await createDb(":memory:");
+    const db = await freshDb();
     const base = makeListing({ sourceUrl: "https://example.com/b", price: 99999, reviewStatus: "hidden" });
     await upsertListing(db, base);
     await upsertListing(db, { ...base, price: 5200, reviewStatus: "pending" });
@@ -123,7 +123,7 @@ describe("upsertListing and the hidden status", () => {
   });
 
   it("still never demotes an approved listing on an ordinary re-scrape", async () => {
-    const db = await createDb(":memory:");
+    const db = await freshDb();
     const base = makeListing({ sourceUrl: "https://example.com/c", reviewStatus: "pending" });
     await upsertListing(db, base);
     const [row] = await getAllListings(db);
@@ -135,7 +135,7 @@ describe("upsertListing and the hidden status", () => {
 
 describe("repairPlaceholderPrices (existing rows)", () => {
   it("cleans variants, fixes headline prices and hides what has no real price", async () => {
-    const db = await createDb(":memory:");
+    const db = await freshDb();
     await upsertListing(db, makeListing({ name: "只有佔位價", sourceUrl: "https://e.com/1", price: 99999 }));
     await upsertListing(db, makeListing({ name: "價格為零", sourceUrl: "https://e.com/2", price: 0, reviewStatus: "pending" }));
     await upsertListing(
@@ -193,7 +193,7 @@ describe("repairPlaceholderPrices (existing rows)", () => {
   });
 
   it("runs as part of the daily enrichment, keeps hidden items off public lists and out of price history", async () => {
-    const db = await createDb(":memory:");
+    const db = await freshDb();
     await upsertListing(db, makeListing({ name: "佔位價商品", sourceUrl: "https://e.com/x", price: 99999 }));
     await upsertListing(db, makeListing({ name: "正常商品", sourceUrl: "https://e.com/y", price: 3000 }));
 
@@ -215,7 +215,7 @@ describe("repairPlaceholderPrices (existing rows)", () => {
 
 describe("queryListingsPage without a total (load more)", () => {
   it("returns the page and skips the count", async () => {
-    const db = await createDb(":memory:");
+    const db = await freshDb();
     for (let i = 0; i < 30; i++) {
       await upsertListing(db, makeListing({ name: `商品 ${i}`, sourceUrl: `https://e.com/p${i}`, price: 1000 + i }));
     }

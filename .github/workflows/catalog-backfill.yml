@@ -1,5 +1,5 @@
 # 全目錄回填：每晚自動抓一批（一家吃完換下一家），直到全部代理商入庫完畢。
-# GitHub Actions 直接執行（繞過 Render 100 秒限制），直接寫入 Turso。
+# GitHub Actions 直接執行（繞過 Render 100 秒限制），直接寫入 Supabase。
 name: Catalog backfill
 
 on:
@@ -28,8 +28,7 @@ jobs:
       - run: npm ci
       - name: Run backfill batch
         env:
-          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
-          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
           ARGS=""
           if [ -n "${{ inputs.distributor }}" ]; then ARGS="--distributor=${{ inputs.distributor }}"; fi

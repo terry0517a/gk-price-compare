@@ -1,9 +1,10 @@
-import { createClient, type Client } from "@libsql/client";
-import fs from "node:fs";
-import path from "node:path";
 import { seriesRankSql, type ContentRating } from "../matching";
 import { PLACEHOLDER_PRICES, type ProductVariant } from "../scrapers/types";
-import { SCHEMA_SQL } from "./schema";
+import { wrapConnection, type Db } from "./driver";
+import { connectPostgres } from "./postgres";
+import { SCHEMA_SQL, SCHEMA_VERSION } from "./schema";
+
+export type { Db } from "./driver";
 
 export type StockStatus = "in_stock" | "sold_out" | "preorder";
 
@@ -38,103 +39,86 @@ export interface StoredListing extends Listing {
   id: number;
 }
 
-// 既有資料庫補欄位（SQLite 沒有 ADD COLUMN IF NOT EXISTS）
-async function migrate(client: Client): Promise<void> {
-  const info = await client.execute("PRAGMA table_info(listings)");
-  const columns = new Set(info.rows.map((row) => String(row.name)));
-  if (!columns.has("series")) {
-    await client.execute("ALTER TABLE listings ADD COLUMN series TEXT");
+// 網址寫法：
+//   postgres://…          → Supabase／任何 PostgreSQL
+//   pglite:memory         → 內嵌 PostgreSQL，放記憶體（測試用）
+//   pglite:<資料夾路徑>   → 內嵌 PostgreSQL，存在本機資料夾（本機沒設定資料庫時用）
+export async function createDb(url: string): Promise<Db> {
+  let db: Db;
+  if (url.startsWith("pglite:")) {
+    // 動態載入：正式環境連 Supabase，不需要把內嵌資料庫打包進網站
+    const { connectPglite } = await import("./pglite");
+    const target = url.slice("pglite:".length);
+    db = wrapConnection(connectPglite(target === "memory" ? undefined : target));
+  } else {
+    db = wrapConnection(connectPostgres(url));
   }
-  if (!columns.has("content_rating")) {
-    await client.execute(
-      "ALTER TABLE listings ADD COLUMN content_rating TEXT NOT NULL DEFAULT 'general'",
-    );
-    // 舊版用 is_adult 布林欄位：升級當下把既有成人標記搬過來（舊欄位留著不再使用）
-    if (columns.has("is_adult")) {
-      await client.execute(
-        "UPDATE listings SET content_rating = 'adult' WHERE is_adult = 1",
-      );
-    }
-  }
-  if (!columns.has("rating_source")) {
-    await client.execute(
-      "ALTER TABLE listings ADD COLUMN rating_source TEXT NOT NULL DEFAULT 'auto'",
-    );
-  }
-  if (!columns.has("description")) {
-    await client.execute("ALTER TABLE listings ADD COLUMN description TEXT");
-  }
-  if (!columns.has("is_featured")) {
-    await client.execute(
-      "ALTER TABLE listings ADD COLUMN is_featured INTEGER NOT NULL DEFAULT 0",
-    );
-  }
-  if (!columns.has("variants_json")) {
-    await client.execute("ALTER TABLE listings ADD COLUMN variants_json TEXT");
-  }
-  const fb = await client.execute("PRAGMA table_info(feedback)");
-  const fbCols = new Set(fb.rows.map((row) => String(row.name)));
-  if (fbCols.size > 0 && !fbCols.has("category")) {
-    await client.execute(
-      "ALTER TABLE feedback ADD COLUMN category TEXT NOT NULL DEFAULT 'issue'",
-    );
-  }
-  if (!columns.has("review_status")) {
-    // 既有商品都已人工看圖過 → approved
-    await client.execute(
-      "ALTER TABLE listings ADD COLUMN review_status TEXT NOT NULL DEFAULT 'approved'",
-    );
-  }
-  // 公開列表一律以「已審核＋分級」篩選：沒有這個索引，每次查詢都要掃過整張表（含待審數萬列）。
-  // 放在補欄位之後而不是 SCHEMA_SQL：舊資料庫要先補上 review_status 等欄位才能建索引
-  await client.execute(
-    "CREATE INDEX IF NOT EXISTS idx_listings_visible ON listings (review_status, content_rating, scraped_at)",
-  );
+  await ensureSchema(db);
+  return db;
 }
 
-export async function createDb(url: string, authToken?: string): Promise<Client> {
-  if (url.startsWith("file:")) {
-    const filePath = url.slice("file:".length);
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  }
+// 資料庫進入唯讀狀態時（Supabase 免費方案空間用完會這樣）一切寫入都會失敗：
+// 資料表已存在就照常提供讀取，否則網站每次冷啟動都直接失敗
+const writeBlockedClients = new WeakSet<Db>();
 
-  const client = createClient({ url, authToken });
-  await ensureSchema(client);
-  return client;
-}
-
-// Turso 免費額度用完時一切寫入都被擋，連 CREATE TABLE IF NOT EXISTS 也是（2026-11-08 實測）：
-// 資料表已存在就略過建表、照常提供讀取，否則網站每次冷啟動都直接失敗
-const writeBlockedClients = new WeakSet<Client>();
-
-/** 這個連線在建表時就被 Turso 擋下寫入（額度用完）：爬蟲腳本據此直接失敗，不白跑 */
-export function isWriteBlocked(client: Client): boolean {
+/** 這個連線的資料庫是唯讀狀態：爬蟲腳本據此直接失敗，不白跑 */
+export function isWriteBlocked(client: Db): boolean {
   return writeBlockedClients.has(client);
 }
 
-export async function ensureSchema(client: Client): Promise<void> {
-  try {
-    await client.executeMultiple(SCHEMA_SQL);
-    await migrate(client);
-  } catch (err) {
-    if ((err as { code?: string } | null)?.code !== "BLOCKED") throw err;
-    const existing = await client.execute(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'listings'",
-    );
-    if (existing.rows.length === 0) throw err;
-    writeBlockedClients.add(client);
-    console.warn("資料庫寫入被擋（額度用完），略過建表與升級，以唯讀模式繼續");
+export async function ensureSchema(client: Db): Promise<void> {
+  const state = (
+    await client.execute(
+      `SELECT current_setting('transaction_read_only') AS read_only,
+              to_regclass('schema_version') IS NOT NULL AS has_version,
+              to_regclass('listings') IS NOT NULL AS has_listings`,
+    )
+  ).rows[0];
+  const readOnly = state.read_only === "on";
+
+  let version = 0;
+  if (state.has_version) {
+    const row = (await client.execute("SELECT MAX(version) AS v FROM schema_version")).rows[0];
+    version = Number(row.v ?? 0);
   }
+
+  if (readOnly) {
+    if (!state.has_listings) {
+      throw new Error("資料庫是唯讀狀態，而且還沒有建立資料表，無法啟動");
+    }
+    writeBlockedClients.add(client);
+    console.warn("資料庫是唯讀狀態，略過建表與升級，只提供讀取");
+    return;
+  }
+
+  // 版本一致就完全不碰結構：冷啟動少幾次往返，也不會為了建表去鎖住資料表
+  if (version >= SCHEMA_VERSION) return;
+  await client.executeMultiple(SCHEMA_SQL);
+  await client.execute({
+    sql: "INSERT INTO schema_version (version) VALUES (?) ON CONFLICT DO NOTHING",
+    args: [SCHEMA_VERSION],
+  });
 }
 
-let defaultDb: Promise<Client> | null = null;
+/** 讀取資料庫連線網址；沒設定時回傳 null */
+export function databaseUrl(): string | null {
+  // 環境變數值可能在貼上時夾帶換行/空白（連線網址本身不含空白），一律清除
+  const url = (process.env.DATABASE_URL ?? process.env.POSTGRES_URL)?.replace(/\s+/g, "");
+  return url || null;
+}
 
-export function getDb(): Promise<Client> {
+let defaultDb: Promise<Db> | null = null;
+
+export function getDb(): Promise<Db> {
   if (!defaultDb) {
-    // 環境變數值可能在貼上時夾帶換行/空白（URL 和 JWT token 本身不含空白），一律清除
-    const url = process.env.TURSO_DATABASE_URL?.replace(/\s+/g, "") || "file:data/gk.db";
-    const authToken = process.env.TURSO_AUTH_TOKEN?.replace(/\s+/g, "") || undefined;
-    defaultDb = createDb(url, authToken);
+    const url = databaseUrl();
+    // 線上（Vercel）與排程（GitHub Actions）沒設定就直接失敗：
+    // 不能悄悄改用內嵌資料庫，否則抓取會「成功」寫進一個跑完就消失的地方
+    if (!url && (process.env.VERCEL || process.env.CI)) {
+      return Promise.reject(new Error("沒有設定 DATABASE_URL（Supabase 連線網址）"));
+    }
+    // 本機沒設定：用內嵌資料庫（存在 data/pglite），不會碰到線上資料
+    defaultDb = createDb(url ?? "pglite:data/pglite");
     // 失敗的 Promise 不能快取，否則一次暫時性斷線會讓之後每個請求都永久失敗
     defaultDb.catch(() => {
       defaultDb = null;
@@ -143,11 +127,34 @@ export function getDb(): Promise<Client> {
   return defaultDb;
 }
 
-const LISTING_COLUMNS = `id, distributor, name, price, currency,
-  stock_status AS stockStatus, source_url AS sourceUrl, image_url AS imageUrl,
-  scraped_at AS scrapedAt, series, content_rating AS contentRating,
-  rating_source AS ratingSource, description, is_featured AS isFeatured,
-  variants_json AS variantsJson, review_status AS reviewStatus`;
+// [資料庫欄位, 程式裡的屬性名]。PostgreSQL 會把沒加引號的別名轉成小寫，所以別名一律加雙引號
+const SUMMARY_FIELDS: [string, string][] = [
+  ["id", "id"],
+  ["distributor", "distributor"],
+  ["name", "name"],
+  ["price", "price"],
+  ["currency", "currency"],
+  ["stock_status", "stockStatus"],
+  ["source_url", "sourceUrl"],
+  ["image_url", "imageUrl"],
+  ["scraped_at", "scrapedAt"],
+  ["series", "series"],
+  ["content_rating", "contentRating"],
+  ["rating_source", "ratingSource"],
+  ["is_featured", "isFeatured"],
+  ["variants_json", "variantsJson"],
+  ["review_status", "reviewStatus"],
+];
+const LISTING_FIELDS: [string, string][] = [...SUMMARY_FIELDS, ["description", "description"]];
+
+// table＝欄位前要加的資料表別名；prefix＝輸出屬性名的前綴（一次查兩邊商品時用來區分）
+function selectList(fields: [string, string][], table = "", prefix = ""): string {
+  return fields
+    .map(([column, alias]) => `${table ? `${table}.` : ""}${column} AS "${prefix}${alias}"`)
+    .join(", ");
+}
+
+const LISTING_COLUMNS = selectList(LISTING_FIELDS);
 
 function parseVariants(raw: unknown): ProductVariant[] | null {
   if (typeof raw !== "string" || !raw) return null;
@@ -186,7 +193,7 @@ function rowToListing(row: Record<string, unknown>): StoredListing {
   };
 }
 
-export async function upsertListing(database: Client, listing: Listing): Promise<void> {
+export async function upsertListing(database: Db, listing: Listing): Promise<void> {
   await database.execute({
     sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at, series, content_rating, rating_source, description, is_featured, variants_json, review_status)
           VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt, :series, :contentRating, :ratingSource, :description, :isFeatured, :variantsJson, :reviewStatus)
@@ -231,7 +238,7 @@ export async function upsertListing(database: Client, listing: Listing): Promise
   });
 }
 
-export async function getAllListings(database: Client): Promise<StoredListing[]> {
+export async function getAllListings(database: Db): Promise<StoredListing[]> {
   const result = await database.execute(
     `SELECT ${LISTING_COLUMNS} FROM listings ORDER BY scraped_at DESC`,
   );
@@ -241,13 +248,9 @@ export async function getAllListings(database: Client): Promise<StoredListing[]>
 // 列表頁專用：省略 description（單筆可達 600 字，整站列表會多傳數十 MB）
 export type ListingSummary = Omit<StoredListing, "description">;
 
-const SUMMARY_COLUMNS = `id, distributor, name, price, currency,
-  stock_status AS stockStatus, source_url AS sourceUrl, image_url AS imageUrl,
-  scraped_at AS scrapedAt, series, content_rating AS contentRating,
-  rating_source AS ratingSource, is_featured AS isFeatured,
-  variants_json AS variantsJson, review_status AS reviewStatus`;
+const SUMMARY_COLUMNS = selectList(SUMMARY_FIELDS);
 
-export async function getListingsSummary(database: Client): Promise<ListingSummary[]> {
+export async function getListingsSummary(database: Db): Promise<ListingSummary[]> {
   const result = await database.execute(
     `SELECT ${SUMMARY_COLUMNS} FROM listings ORDER BY scraped_at DESC`,
   );
@@ -264,7 +267,7 @@ export async function getListingsSummary(database: Client): Promise<ListingSumma
 // 公開頁面專用：直接在 SQL 篩掉待審與其他分級，
 // 避免把整張表載進記憶體再過濾（全量回填後會有數萬列）
 export async function getVisibleListings(
-  database: Client,
+  database: Db,
   contentRating: ContentRating,
 ): Promise<ListingSummary[]> {
   const result = await database.execute({
@@ -314,24 +317,24 @@ function likeContains(text: string): string {
 // （原本整包送出全部商品，4 萬件時約 27 MB）
 // countTotal＝false：「載入更多」不需要總數（第一頁已經給過），少掃一次整張表
 export async function queryListingsPage(
-  database: Client,
+  database: Db,
   query: ListingsQuery,
   countTotal?: true,
 ): Promise<{ items: ListingSummary[]; total: number }>;
 export async function queryListingsPage(
-  database: Client,
+  database: Db,
   query: ListingsQuery,
   countTotal: boolean,
 ): Promise<{ items: ListingSummary[]; total: number | null }>;
 export async function queryListingsPage(
-  database: Client,
+  database: Db,
   query: ListingsQuery,
   countTotal = true,
 ): Promise<{ items: ListingSummary[]; total: number | null }> {
   const where = ["review_status = 'approved'", "content_rating = ?"];
   const whereArgs: (string | number)[] = [query.contentRating];
   if (query.q) {
-    where.push("name LIKE ? ESCAPE '\\'");
+    where.push("name ILIKE ? ESCAPE '\\'");
     whereArgs.push(likeContains(query.q));
   }
   if (query.distributor) {
@@ -363,7 +366,6 @@ export async function queryListingsPage(
   }
   const [page, count] = await database.batch(
     [pageStatement, { sql: `SELECT COUNT(*) AS n FROM listings WHERE ${whereSql}`, args: whereArgs }],
-    "read",
   );
   return { items: page.rows.map(rowToSummary), total: Number(count.rows[0].n) };
 }
@@ -378,7 +380,7 @@ export interface ListingFacets {
 }
 
 export async function getListingFacets(
-  database: Client,
+  database: Db,
   contentRating: ContentRating,
 ): Promise<ListingFacets> {
   const visible = "review_status = 'approved' AND content_rating = ?";
@@ -389,7 +391,6 @@ export async function getListingFacets(
       { sql: `SELECT stock_status AS k, COUNT(*) AS n FROM listings WHERE ${visible} GROUP BY stock_status`, args: [contentRating] },
       { sql: `SELECT series AS k, COUNT(*) AS n FROM listings WHERE ${visible} AND series IS NOT NULL GROUP BY series ORDER BY n DESC, series`, args: [contentRating] },
     ],
-    "read",
   );
   const pairs = <K extends string>(rows: typeof distributors.rows) =>
     rows.map((row) => [String(row.k) as K, Number(row.n)] as [K, number]);
@@ -414,7 +415,7 @@ const HOME_SECTION_SIZE = 12;
 const BACKDROP_COUNT = 2;
 
 export async function getHomeSections(
-  database: Client,
+  database: Db,
   iconicCharacters: string[],
 ): Promise<HomeSections> {
   const visible = "review_status = 'approved' AND content_rating = 'general'";
@@ -433,13 +434,12 @@ export async function getHomeSections(
       },
       // 每個角色多取幾件備用：同一件商品名稱含兩個角色時，不能重複當背景
       ...iconicCharacters.map((character) => ({
-        sql: `SELECT id, image_url AS imageUrl FROM listings
-              WHERE ${visible} AND image_url IS NOT NULL AND name LIKE ? ESCAPE '\\'
+        sql: `SELECT id, image_url AS "imageUrl" FROM listings
+              WHERE ${visible} AND image_url IS NOT NULL AND name ILIKE ? ESCAPE '\\'
               ORDER BY ${order.sql} LIMIT ${BACKDROP_COUNT + 1}`,
         args: [likeContains(character), ...order.args],
       })),
     ],
-    "read",
   );
 
   const backdropImages: string[] = [];
@@ -472,12 +472,12 @@ export interface PendingReviewItem {
 }
 
 export async function getPendingForReview(
-  database: Client,
+  database: Db,
   limit = 2000,
 ): Promise<PendingReviewItem[]> {
   const result = await database.execute({
-    sql: `SELECT id, name, distributor, price, image_url AS imageUrl,
-                 content_rating AS contentRating
+    sql: `SELECT id, name, distributor, price, image_url AS "imageUrl",
+                 content_rating AS "contentRating"
           FROM listings
           WHERE review_status = 'pending' AND image_url IS NOT NULL
           ORDER BY id
@@ -501,7 +501,7 @@ export type ReviewAction = "approve" | "suggestive" | "adult" | "hide" | "featur
 
 // 一次更新多列：整組操作原本逐列送出，跨區往返各 ~110ms，19 件就要 2 秒
 export async function applyReviewBatch(
-  database: Client,
+  database: Db,
   ids: number[],
   action: ReviewAction,
 ): Promise<number> {
@@ -523,7 +523,7 @@ export async function applyReviewBatch(
 }
 
 export async function getListingById(
-  database: Client,
+  database: Db,
   id: number,
 ): Promise<StoredListing | null> {
   const result = await database.execute({
@@ -535,16 +535,11 @@ export async function getListingById(
 }
 
 export async function getMatchesForListing(
-  database: Client,
+  database: Db,
   id: number,
 ): Promise<(StoredListing & { score: number })[]> {
   const result = await database.execute({
-    sql: `SELECT listings.id AS id, distributor, name, price, currency,
-            stock_status AS stockStatus, source_url AS sourceUrl, image_url AS imageUrl,
-            scraped_at AS scrapedAt, series, content_rating AS contentRating,
-            rating_source AS ratingSource, description,
-            is_featured AS isFeatured, variants_json AS variantsJson,
-            review_status AS reviewStatus, m.score AS score
+    sql: `SELECT ${selectList(LISTING_FIELDS, "listings")}, m.score AS score
           FROM listing_matches m
           JOIN listings ON listings.id = m.matched_listing_id
           WHERE m.listing_id = :id
@@ -558,7 +553,7 @@ export async function getMatchesForListing(
 }
 
 export async function updateListingEnrichment(
-  database: Client,
+  database: Db,
   id: number,
   series: string | null,
   contentRating: ContentRating,
@@ -575,7 +570,7 @@ export async function updateListingEnrichment(
 }
 
 export async function setManualRating(
-  database: Client,
+  database: Db,
   id: number,
   contentRating: ContentRating,
 ): Promise<void> {
@@ -589,7 +584,7 @@ export async function setManualRating(
 
 // 既有資料的價格修正（每日 enrich 會跑）：寫回修正後的主價格與版本清單
 export async function setPriceAndVariants(
-  database: Client,
+  database: Db,
   id: number,
   price: number,
   variants: ProductVariant[] | null,
@@ -601,7 +596,7 @@ export async function setPriceAndVariants(
 }
 
 // 把還掛著佔位價的商品全部隱藏；回傳這次新隱藏了幾件
-export async function hidePlaceholderPrices(database: Client): Promise<number> {
+export async function hidePlaceholderPrices(database: Db): Promise<number> {
   const result = await database.execute({
     sql: `UPDATE listings SET review_status = 'hidden'
           WHERE review_status != 'hidden'
@@ -612,7 +607,7 @@ export async function hidePlaceholderPrices(database: Client): Promise<number> {
 }
 
 export async function setReviewStatus(
-  database: Client,
+  database: Db,
   id: number,
   reviewStatus: ReviewStatus,
 ): Promise<void> {
@@ -622,13 +617,11 @@ export async function setReviewStatus(
   });
 }
 
-// 每個 INSERT 塞多列，避免幾千組配對變成幾千條語句（遠端 Turso 會非常慢）
-const MATCH_INSERT_CHUNK = 100;
-// 每次請求最多帶幾條 INSERT（100 條＝1 萬組配對，約 30 萬個參數）
-const MATCH_STATEMENTS_PER_REQUEST = 100;
+// 每個 INSERT 塞多列，避免幾千組配對變成幾千條語句（每條都要跨網路往返一次）
+const MATCH_INSERT_CHUNK = 500;
 
 export async function setFeatured(
-  database: Client,
+  database: Db,
   id: number,
   featured: boolean,
 ): Promise<void> {
@@ -638,26 +631,35 @@ export async function setFeatured(
   });
 }
 
-// 長時間純運算（全目錄配對約 20 秒）期間，連線池裡的閒置連線會被 Turso 關掉，
-// 之後第一個請求以 UND_ERR_SOCKET 失敗、第二個就正常（2026-11-04 實測）。
+// 長時間純運算（全目錄配對約 20 秒）期間，連線池裡的閒置連線可能被對方關掉，
+// 之後第一個請求失敗、第二個就正常（2026-11-04、11-09 在舊資料庫實測過）。
 // 只包整表重建這類可重複執行的寫入。
+const STALE_SOCKET_CODES = [
+  "UND_ERR_SOCKET",
+  "EPIPE",
+  "ECONNRESET",
+  "CONNECTION_CLOSED",
+  "CONNECTION_ENDED",
+  "CONNECTION_DESTROYED",
+];
+
 export async function retryOnStaleSocket<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (err) {
-    // 同一種「連線已死」也可能以 EPIPE／ECONNRESET 出現（2026-11-09 實測）
-    const code = (err as { cause?: { code?: string } } | null)?.cause?.code;
-    if (!["UND_ERR_SOCKET", "EPIPE", "ECONNRESET"].includes(code ?? "")) throw err;
+    const e = err as { code?: string; cause?: { code?: string } } | null;
+    const code = e?.code ?? e?.cause?.code ?? "";
+    if (!STALE_SOCKET_CODES.includes(code)) throw err;
     return await run();
   }
 }
 
 export async function replaceAllMatches(
-  database: Client,
+  database: Db,
   pairs: { listingId: number; matchedListingId: number; score: number }[],
 ): Promise<{ written: number; deleted: number }> {
-  // 只寫差異：每次全刪再全寫 22 萬組＝每天約 88 萬列寫入，2026-11-08 把 Turso 免費額度用完。
-  // 讀取額度大得多，先整表讀回來比對
+  // 只寫差異：配對每天只變動一小部分，全刪再全寫 22 萬組又慢又會讓資料表膨脹
+  // （2026-11-08 曾因此把舊資料庫的寫入額度用完）。先整表讀回來比對
   const key = (a: number, b: number) => `${a}:${b}`;
   const existing = new Map<string, number>();
   const current = await database.execute(
@@ -667,7 +669,7 @@ export async function replaceAllMatches(
     existing.set(key(Number(row.listing_id), Number(row.matched_listing_id)), Number(row.score));
   }
 
-  // 同一組重複出現時以最後一筆為準（與舊的 INSERT OR REPLACE 行為相同）
+  // 同一組重複出現時以最後一筆為準
   const wanted = new Map<string, (typeof pairs)[number]>();
   for (const p of pairs) wanted.set(key(p.listingId, p.matchedListingId), p);
   // 分數重算常有 1e-16 的浮點誤差，不算變動
@@ -686,31 +688,23 @@ export async function replaceAllMatches(
     const chunk = toDelete.slice(i, i + MATCH_INSERT_CHUNK);
     statements.push({
       sql: `DELETE FROM listing_matches WHERE (listing_id, matched_listing_id)
-            IN (VALUES ${chunk.map(() => "(?, ?)").join(", ")})`,
+            IN (${chunk.map(() => "(?, ?)").join(", ")})`,
       args: chunk.flat(),
     });
   }
   for (let i = 0; i < toWrite.length; i += MATCH_INSERT_CHUNK) {
     const chunk = toWrite.slice(i, i + MATCH_INSERT_CHUNK);
     statements.push({
-      sql: `INSERT OR REPLACE INTO listing_matches (listing_id, matched_listing_id, score)
-            VALUES ${chunk.map(() => "(?, ?, ?)").join(", ")}`,
+      sql: `INSERT INTO listing_matches (listing_id, matched_listing_id, score)
+            VALUES ${chunk.map(() => "(?, ?, ?)").join(", ")}
+            ON CONFLICT (listing_id, matched_listing_id) DO UPDATE SET score = excluded.score`,
       args: chunk.flatMap((p) => [p.listingId, p.matchedListingId, p.score]),
     });
   }
   if (statements.length === 0) return { written: 0, deleted: 0 };
 
-  // 同一個交易裡分多次送出：網站不會讀到寫到一半的中間狀態，
-  // 單次請求也不會大到被 Turso 斷線（首次建立全目錄 21.5 萬組＝2000 多條 INSERT）
-  const tx = await database.transaction("write");
-  try {
-    for (let i = 0; i < statements.length; i += MATCH_STATEMENTS_PER_REQUEST) {
-      await tx.batch(statements.slice(i, i + MATCH_STATEMENTS_PER_REQUEST));
-    }
-    await tx.commit();
-  } finally {
-    tx.close();
-  }
+  // 全部放在同一個交易：網站不會讀到寫到一半的中間狀態
+  await database.transaction((tx) => tx.batch(statements));
   return { written: toWrite.length, deleted: toDelete.length };
 }
 
@@ -726,7 +720,7 @@ export interface FeedbackEntry {
 }
 
 export async function insertFeedback(
-  database: Client,
+  database: Db,
   message: string,
   contact: string | null,
   category: FeedbackCategory = "issue",
@@ -738,9 +732,9 @@ export async function insertFeedback(
   });
 }
 
-export async function listFeedback(database: Client): Promise<FeedbackEntry[]> {
+export async function listFeedback(database: Db): Promise<FeedbackEntry[]> {
   const result = await database.execute(
-    "SELECT id, message, contact, category, created_at AS createdAt FROM feedback ORDER BY id DESC",
+    `SELECT id, message, contact, category, created_at AS "createdAt" FROM feedback ORDER BY id DESC`,
   );
   return result.rows.map((row) => ({
     id: Number(row.id),
@@ -759,24 +753,13 @@ export interface ComparablePair {
 }
 
 export async function getComparablePairs(
-  database: Client,
+  database: Db,
   limit = 24,
 ): Promise<ComparablePair[]> {
   // 單一 JOIN 一次取齊兩邊商品：先前是每組各查 2 次，跨區往返各 ~110ms，
   // 13 組就要 2.9 秒，是首頁最大的延遲來源
-  const prefixed = (alias: string, suffix: string) =>
-    SUMMARY_COLUMNS.split(",")
-      .map((col) => {
-        const trimmed = col.trim();
-        const [expr, , named] = trimmed.split(/\s+AS\s+/i).length > 1
-          ? [trimmed.split(/\s+AS\s+/i)[0], null, trimmed.split(/\s+AS\s+/i)[1]]
-          : [trimmed, null, trimmed];
-        return `${alias}.${expr} AS ${suffix}_${named}`;
-      })
-      .join(", ");
-
   const result = await database.execute(
-    `SELECT m.score AS score, ${prefixed("a", "a")}, ${prefixed("b", "b")}
+    `SELECT m.score AS score, ${selectList(SUMMARY_FIELDS, "a", "a_")}, ${selectList(SUMMARY_FIELDS, "b", "b_")}
      FROM listing_matches m
      JOIN listings a ON a.id = m.listing_id
      JOIN listings b ON b.id = m.matched_listing_id
@@ -807,7 +790,7 @@ export interface PriceSnapshot {
   recordedAt: string;
 }
 
-export async function recordPriceSnapshots(database: Client): Promise<number> {
+export async function recordPriceSnapshots(database: Db): Promise<number> {
   const result = await database.execute({
     sql: `INSERT INTO price_history (listing_id, price, stock_status, recorded_at)
           SELECT l.id, l.price, l.stock_status, :now
@@ -827,11 +810,11 @@ export async function recordPriceSnapshots(database: Client): Promise<number> {
 }
 
 export async function getPriceHistory(
-  database: Client,
+  database: Db,
   listingId: number,
 ): Promise<PriceSnapshot[]> {
   const result = await database.execute({
-    sql: `SELECT price, stock_status AS stockStatus, recorded_at AS recordedAt
+    sql: `SELECT price, stock_status AS "stockStatus", recorded_at AS "recordedAt"
           FROM price_history WHERE listing_id = :listingId ORDER BY id`,
     args: { listingId },
   });
@@ -851,7 +834,7 @@ export interface BackfillProgress {
 }
 
 export async function upsertBackfillProgress(
-  database: Client,
+  database: Db,
   distributor: string,
   siteTotal: number,
 ): Promise<void> {
@@ -865,9 +848,9 @@ export async function upsertBackfillProgress(
   });
 }
 
-export async function listBackfillProgress(database: Client): Promise<BackfillProgress[]> {
+export async function listBackfillProgress(database: Db): Promise<BackfillProgress[]> {
   const result = await database.execute(
-    "SELECT distributor, site_total AS siteTotal, updated_at AS updatedAt FROM backfill_progress ORDER BY distributor",
+    `SELECT distributor, site_total AS "siteTotal", updated_at AS "updatedAt" FROM backfill_progress ORDER BY distributor`,
   );
   return result.rows.map((row) => ({
     distributor: String(row.distributor),
@@ -885,13 +868,13 @@ export interface ListingCounts {
 
 // 後台統計專用：在資料庫裡分組計數。
 // 全量回填後約 4 萬件，整表載入再計數要 40 秒以上，會超過 Vercel 執行時限而崩潰。
-export async function getListingCounts(database: Client): Promise<Map<string, ListingCounts>> {
+export async function getListingCounts(database: Db): Promise<Map<string, ListingCounts>> {
   const result = await database.execute(
     `SELECT distributor,
             COUNT(*) AS total,
-            SUM(review_status = 'pending') AS pending,
-            SUM(review_status = 'approved' AND content_rating = 'general') AS home,
-            SUM(review_status = 'approved' AND content_rating != 'general') AS zones
+            COUNT(*) FILTER (WHERE review_status = 'pending') AS pending,
+            COUNT(*) FILTER (WHERE review_status = 'approved' AND content_rating = 'general') AS home,
+            COUNT(*) FILTER (WHERE review_status = 'approved' AND content_rating != 'general') AS zones
      FROM listings
      GROUP BY distributor`,
   );

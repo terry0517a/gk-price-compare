@@ -2,7 +2,7 @@ import { runScrape } from "../lib/scrape-runner";
 import { getDb, isWriteBlocked } from "../lib/db/client";
 
 const BLOCKED_MESSAGE =
-  "資料庫寫入被擋（Turso 免費寫入額度用完），本次抓取不會存進任何資料，直接以失敗結束。";
+  "資料庫是唯讀狀態（Supabase 空間用完時會這樣），本次抓取不會存進任何資料，直接以失敗結束。";
 
 async function main() {
   const limitArg = process.argv.find((a) => a.startsWith("--limit="));
@@ -33,6 +33,8 @@ async function main() {
     console.error("本次抓取沒有任何一筆成功寫入，以失敗結束。");
     process.exit(1);
   }
+  // 資料庫連線還開著，不主動結束的話程式會多等二十秒才收工
+  process.exit(0);
 }
 
 main().catch((err) => {

@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
-import { getDb } from "@/lib/db/client";
+import { databaseUrl, getDb, isWriteBlocked } from "@/lib/db/client";
 import { isEmailConfigured, pickProvider, notifyTo, senderEmail } from "@/lib/email";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const urlSet = Boolean(process.env.TURSO_DATABASE_URL?.trim());
-  const tokenSet = Boolean(process.env.TURSO_AUTH_TOKEN?.trim());
+  const urlSet = databaseUrl() !== null;
   // 設定診斷（只回報「有沒有設」，不回報值）
   const email = {
     configured: isEmailConfigured(),
@@ -26,8 +25,9 @@ export async function GET() {
     );
     return NextResponse.json({
       ok: true,
-      tursoUrlSet: urlSet,
-      tursoTokenSet: tokenSet,
+      databaseUrlSet: urlSet,
+      // 資料庫唯讀＝抓取存不進去（Supabase 空間用完時會這樣）
+      databaseReadOnly: isWriteBlocked(db),
       listingCount: Number(result.rows[0].count),
       pendingReview: Number(pending.rows[0].count),
       email,
@@ -37,8 +37,7 @@ export async function GET() {
     return NextResponse.json(
       {
         ok: false,
-        tursoUrlSet: urlSet,
-        tursoTokenSet: tokenSet,
+        databaseUrlSet: urlSet,
         error: err instanceof Error ? `${err.name}: ${err.message}` : String(err),
       },
       { status: 500 },

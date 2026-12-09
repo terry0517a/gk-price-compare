@@ -1,4 +1,4 @@
-import type { Client } from "@libsql/client";
+import type { Db } from "./db/driver";
 import * as kytoyscollection from "./scrapers/kytoyscollection";
 import * as toyer from "./scrapers/toyer";
 import * as toystation from "./scrapers/toystation";
@@ -207,7 +207,7 @@ export function reviewStatusFor(rating: ContentRating, price?: number): ReviewSt
 // 既有資料的價格修正：清掉版本清單裡的佔位價，主價格是佔位價時改用最低的真實版本價。
 // 只寫入真的有變動的列；修完仍沒有真實價格的商品一律隱藏
 export async function repairPlaceholderPrices(
-  db: Client,
+  db: Db,
   listings: { id: number; price: number; variants: ScrapedProduct["variants"] }[],
 ): Promise<{ repaired: number; hidden: number }> {
   let repaired = 0;
@@ -225,7 +225,7 @@ export async function repairPlaceholderPrices(
 // 對全部 listings 回填作品/分級標記（只寫入有變動的列），並全量重建跨代理商配對表。
 // 新抓的商品在 upsert 時就帶好標記，這裡主要處理字典更新後的舊資料。
 export async function enrichAndMatch(
-  db: Client,
+  db: Db,
 ): Promise<{
   enriched: number;
   matchPairs: number;

@@ -82,7 +82,7 @@ async function main() {
   const pairs = computeMatches(
     all.map((l) => ({ id: l.id, distributor: l.distributor, name: l.name })),
   );
-  const stored = await db.execute("SELECT COUNT(*) n FROM listing_matches");
+  const stored = await db.execute("SELECT COUNT(*) AS n FROM listing_matches");
   console.log(`演算法算出 ${pairs.length / 2} 組 / 資料庫存 ${Number(stored.rows[0].n) / 2} 組`);
   if (pairs.length !== Number(stored.rows[0].n)) {
     problems.push("配對表與演算法結果不一致（需重算）");
@@ -104,7 +104,7 @@ async function main() {
 
   section("價格歷史");
   const hist = await db.execute(
-    "SELECT COUNT(*) n, COUNT(DISTINCT listing_id) listings, MIN(recorded_at) first, MAX(recorded_at) last FROM price_history",
+    "SELECT COUNT(*) AS n, COUNT(DISTINCT listing_id) AS listings, MIN(recorded_at) AS first, MAX(recorded_at) AS last FROM price_history",
   );
   const h = hist.rows[0];
   console.log(

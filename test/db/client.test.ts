@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { createClient, type Client } from "@libsql/client";
-import os from "node:os";
-import path from "node:path";
+import { freshDb } from "./helpers";
+import { toPositional, wrapConnection } from "../../lib/db/driver";
+import { connectPglite } from "../../lib/db/pglite";
 import {
   createDb,
   upsertListing,
@@ -27,6 +27,8 @@ import {
   replaceAllMatches,
   retryOnStaleSocket,
   ensureSchema,
+  isWriteBlocked,
+  type Db,
   queryListingsPage,
   getListingFacets,
   getHomeSections,
@@ -56,10 +58,10 @@ function makeListing(overrides: Partial<Listing> = {}): Listing {
 }
 
 describe("db client", () => {
-  let db: Client;
+  let db: Db;
 
   beforeEach(async () => {
-    db = await createDb(":memory:");
+    db = await freshDb();
   });
 
   it("round-trips series and contentRating through upsert and getAllListings", async () => {
@@ -372,37 +374,6 @@ describe("db client", () => {
     expect(rows[1].category).toBe("issue");
     expect(rows[1].contact).toBeNull();
   });
-
-  it("migrates legacy is_adult=1 rows into content_rating='adult'", async () => {
-    // 先用舊版表結構建一個資料庫檔（模擬線上既有的 Turso 資料）
-    const file = path.join(os.tmpdir(), `gk-legacy-${Date.now()}-${Math.random()}.db`);
-    const legacy = createClient({ url: `file:${file}` });
-    await legacy.executeMultiple(`
-      CREATE TABLE listings (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        distributor TEXT NOT NULL,
-        name TEXT NOT NULL,
-        price REAL NOT NULL,
-        currency TEXT NOT NULL DEFAULT 'TWD',
-        stock_status TEXT NOT NULL,
-        source_url TEXT NOT NULL,
-        image_url TEXT,
-        scraped_at TEXT NOT NULL,
-        series TEXT,
-        is_adult INTEGER NOT NULL DEFAULT 0,
-        UNIQUE(distributor, source_url)
-      );
-      INSERT INTO listings (distributor, name, price, stock_status, source_url, scraped_at, is_adult)
-      VALUES ('kytoyscollection', '舊成人商品', 1000, 'in_stock', 'https://example.com/a', '2026-10-08T00:00:00.000Z', 1),
-             ('toyer', '舊一般商品', 500, 'preorder', 'https://example.com/b', '2026-10-08T00:00:00.000Z', 0);
-    `);
-    legacy.close();
-
-    const migrated = await createDb(`file:${file}`);
-    const rows = (await getAllListings(migrated)).sort((x, y) => x.id - y.id);
-    expect(rows[0].contentRating).toBe("adult");
-    expect(rows[1].contentRating).toBe("general");
-  });
 });
 
 describe("retryOnStaleSocket", () => {
@@ -431,23 +402,34 @@ describe("retryOnStaleSocket", () => {
     expect(calls).toBe(2);
   });
 
+  it("also retries when the PostgreSQL driver reports a closed connection", async () => {
+    let calls = 0;
+    const result = await retryOnStaleSocket(async () => {
+      calls++;
+      if (calls === 1) throw Object.assign(new Error("write CONNECTION_CLOSED"), { code: "CONNECTION_CLOSED" });
+      return "ok";
+    });
+    expect(result).toBe("ok");
+    expect(calls).toBe(2);
+  });
+
   it("does not retry other errors", async () => {
     let calls = 0;
     await expect(
       retryOnStaleSocket(async () => {
         calls++;
-        throw new Error("SQLITE_CONSTRAINT");
+        throw new Error("unique constraint violated");
       }),
-    ).rejects.toThrow("SQLITE_CONSTRAINT");
+    ).rejects.toThrow("unique constraint violated");
     expect(calls).toBe(1);
   });
 });
 
 describe("queryListingsPage", () => {
-  let db: Client;
+  let db: Db;
 
   beforeEach(async () => {
-    db = await createDb(":memory:");
+    db = await freshDb();
   });
 
   const baseQuery = (overrides: Partial<ListingsQuery> = {}): ListingsQuery => ({
@@ -547,7 +529,7 @@ describe("queryListingsPage", () => {
 
 describe("getListingFacets", () => {
   it("counts per distributor/stock/series and returns lastScrapedAt", async () => {
-    const db = await createDb(":memory:");
+    const db = await freshDb();
     await upsertListing(db, makeListing({ distributor: "toyer", stockStatus: "in_stock", series: "海賊王", scrapedAt: "2026-11-01T00:00:00.000Z" }));
     await upsertListing(db, makeListing({ distributor: "toyer", stockStatus: "preorder", series: "海賊王", scrapedAt: "2026-11-03T00:00:00.000Z" }));
     await upsertListing(db, makeListing({ distributor: "jigk", stockStatus: "in_stock", series: "七龍珠", scrapedAt: "2026-11-02T00:00:00.000Z" }));
@@ -567,7 +549,7 @@ describe("getListingFacets", () => {
 
 describe("getHomeSections", () => {
   it("returns at most 12 featured and 12 newest and one backdrop per character with image", async () => {
-    const db = await createDb(":memory:");
+    const db = await freshDb();
     for (let i = 0; i < 14; i++) {
       await upsertListing(db, makeListing({ name: `精選 ${i}`, isFeatured: true }));
     }
@@ -590,56 +572,83 @@ describe("getHomeSections", () => {
 
 describe("visible listings index", () => {
   it("is created on new databases", async () => {
-    const db = await createDb(":memory:");
+    const db = await freshDb();
     const result = await db.execute(
-      "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_listings_visible'",
+      "SELECT indexname FROM pg_indexes WHERE indexname = 'idx_listings_visible'",
     );
     expect(result.rows).toHaveLength(1);
   });
 });
 
-describe("ensureSchema when Turso blocks writes", () => {
-  const blocked = Object.assign(new Error("BLOCKED: Operation was blocked: SQL write operations are forbidden"), {
-    code: "BLOCKED",
+describe("schema security", () => {
+  it("turns on row level security for every table (Supabase exposes public tables through its API)", async () => {
+    const db = await freshDb();
+    const result = await db.execute(
+      "SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND NOT relrowsecurity",
+    );
+    expect(result.rows).toEqual([]);
   });
-  // 只放行讀取：模擬額度用完時連 CREATE TABLE IF NOT EXISTS 都被擋
-  function readOnly(real: Client): Client {
-    const isRead = (sql: string) => /^\s*(SELECT|PRAGMA)/i.test(sql);
-    return new Proxy(real, {
-      get(target, prop) {
-        if (prop === "executeMultiple") return async () => { throw blocked; };
-        if (prop === "execute") {
-          return async (stmt: string | { sql: string }) => {
-            const sql = typeof stmt === "string" ? stmt : stmt.sql;
-            if (!isRead(sql)) throw blocked;
-            return target.execute(stmt as string);
-          };
-        }
-        return Reflect.get(target, prop);
-      },
-    });
-  }
+});
 
-  it("keeps serving reads when the schema already exists", async () => {
-    const real = await createDb(":memory:");
-    await upsertListing(real, makeListing({ name: "既有商品" }));
-    await expect(ensureSchema(readOnly(real))).resolves.toBeUndefined();
-    expect(await getAllListings(real)).toHaveLength(1);
+describe("ensureSchema when the database is read-only", () => {
+  // Supabase 空間用完時整個資料庫變唯讀；用同一個設定在內嵌資料庫重現
+  const READ_ONLY = "SET default_transaction_read_only = on";
+
+  it("keeps serving reads and flags the connection when the schema already exists", async () => {
+    const db = await createDb("pglite:memory");
+    await upsertListing(db, makeListing({ name: "既有商品" }));
+    expect(isWriteBlocked(db)).toBe(false);
+
+    await db.executeMultiple(READ_ONLY);
+    await expect(ensureSchema(db)).resolves.toBeUndefined();
+    expect(isWriteBlocked(db)).toBe(true);
+    expect(await getAllListings(db)).toHaveLength(1);
+    await expect(upsertListing(db, makeListing())).rejects.toThrow(/read-only/);
   });
 
   it("still fails when the database has no tables yet", async () => {
-    const empty = createClient({ url: ":memory:" });
-    await expect(ensureSchema(readOnly(empty))).rejects.toThrow(/BLOCKED/);
+    const empty = wrapConnection(connectPglite());
+    await empty.executeMultiple(READ_ONLY);
+    await expect(ensureSchema(empty)).rejects.toThrow(/唯讀/);
   });
 
   it("does not swallow other errors", async () => {
-    const real = await createDb(":memory:");
-    const broken = new Proxy(real, {
-      get(target, prop) {
-        if (prop === "executeMultiple") return async () => { throw new Error("network down"); };
-        return Reflect.get(target, prop);
-      },
-    });
+    const empty = wrapConnection(connectPglite());
+    const broken = { ...empty, executeMultiple: async () => { throw new Error("network down"); } };
     await expect(ensureSchema(broken)).rejects.toThrow(/network down/);
+  });
+
+  it("does not rebuild the schema when the version is current", async () => {
+    const db = await createDb("pglite:memory");
+    const guarded = { ...db, executeMultiple: async () => { throw new Error("should not run DDL"); } };
+    await expect(ensureSchema(guarded)).resolves.toBeUndefined();
+  });
+});
+
+describe("toPositional", () => {
+  it("turns ? into numbered parameters in order", () => {
+    expect(toPositional({ sql: "SELECT * FROM t WHERE a = ? AND b = ?", args: [1, "x"] })).toEqual({
+      text: "SELECT * FROM t WHERE a = $1 AND b = $2",
+      params: [1, "x"],
+    });
+  });
+
+  it("reuses one number for a named parameter that appears twice", () => {
+    expect(
+      toPositional({ sql: "UPDATE t SET a = :v, b = :w WHERE c = :v", args: { v: 1, w: null } }),
+    ).toEqual({ text: "UPDATE t SET a = $1, b = $2 WHERE c = $1", params: [1, null] });
+  });
+
+  it("leaves quoted text and :: casts alone", () => {
+    const sql = `SELECT 'a?b :c' AS "x:y", n::text FROM t WHERE k = :k`;
+    expect(toPositional({ sql, args: { k: 5 } })).toEqual({
+      text: `SELECT 'a?b :c' AS "x:y", n::text FROM t WHERE k = $1`,
+      params: [5],
+    });
+  });
+
+  it("fails loudly on a missing value", () => {
+    expect(() => toPositional({ sql: "SELECT ?, ?", args: [1] })).toThrow(/參數不足/);
+    expect(() => toPositional({ sql: "SELECT :a", args: {} })).toThrow(/:a/);
   });
 });

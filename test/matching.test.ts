@@ -10,7 +10,7 @@ import {
   seriesRankSql,
   POPULAR_SERIES,
 } from "../lib/matching";
-import { createClient } from "@libsql/client";
+import { freshDb } from "./db/helpers";
 
 describe("normalizeName", () => {
   it("strips 【…】 marketing prefixes and lowercases", () => {
@@ -272,11 +272,11 @@ describe("computeMatches — 罕見詞桶子組合過多（2026-11-04 全目錄 
 
 describe("seriesRankSql", () => {
   it("matches seriesRank", async () => {
-    const db = createClient({ url: ":memory:" });
+    const db = await freshDb();
     const { sql, args } = seriesRankSql();
     for (const series of [...POPULAR_SERIES.slice(0, 3), "不存在的作品", null]) {
       const result = await db.execute({
-        sql: `SELECT ${sql} AS rank FROM (SELECT ? AS series)`,
+        sql: `SELECT ${sql} AS rank FROM (SELECT ?::text AS series) s`,
         args: [...args, series],
       });
       expect(Number(result.rows[0].rank)).toBe(seriesRank(series));

@@ -168,7 +168,7 @@ async function main() {
 
   const db = await getDb();
   if (isWriteBlocked(db)) {
-    console.error("資料庫寫入被擋（Turso 免費寫入額度用完），本批回填不會存進任何資料，直接以失敗結束。");
+    console.error("資料庫是唯讀狀態（Supabase 空間用完時會這樣），本批回填不會存進任何資料，直接以失敗結束。");
     process.exit(1);
   }
   const existing = new Set((await getAllListings(db)).map((l) => l.sourceUrl));

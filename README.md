@@ -32,8 +32,8 @@ npm run scrape                # 抓全部（目前約 50 筆）
 npm run scrape -- --limit=5   # 只抓前 5 筆，測試用
 ```
 
-本機開發預設把資料存在 `data/gk.db`（SQLite 檔案，未進版本控制）。
-部署到 Render 時會改用 Turso（雲端 SQLite），見下方「部署」章節。
+本機沒有設定 `DATABASE_URL` 時，資料存在 `data/pglite`（內嵌的 PostgreSQL，未進版本控制）。
+線上用 Supabase（雲端 PostgreSQL），見下方「部署」章節。
 
 ## 開發伺服器
 
@@ -51,14 +51,15 @@ npm test
 
 ## 部署
 
-網站部署在 Vercel（免費 Hobby 方案，函式區域設在東京 `hnd1`，與 Turso 同區），
-資料庫用 Turso（免費雲端 SQLite），用 Basic Auth（帳號密碼）限制只有自己能看到網站內容。
-抓取不在網站上跑：每日抓取與全目錄回填都由 GitHub Actions 直接執行腳本寫入 Turso。
+網站部署在 Vercel（免費 Hobby 方案，函式區域設在東京 `hnd1`，與 Supabase 同區），
+資料庫用 Supabase（免費方案的雲端 PostgreSQL，2026-11-30 從 Turso 搬過來），用 Basic Auth（帳號密碼）限制只有自己能看到網站內容。
+抓取不在網站上跑：每日抓取與全目錄回填都由 GitHub Actions 直接執行腳本寫入 Supabase。
 
 **Vercel 專案要設定的環境變數**（本機測試則複製 `.env.example` 為 `.env.local`）：
 
-- `TURSO_DATABASE_URL` / `TURSO_AUTH_TOKEN`：Turso 資料庫連線資訊，不設定的話
-  本機會退回用 `data/gk.db` 本機檔案（不需要 Turso 帳號）
+- `DATABASE_URL`：Supabase 的連線網址。到 Supabase 專案頁上方按 **Connect**，
+  選 **Transaction pooler**（6543 埠）那一條，把 `[YOUR-PASSWORD]` 換成資料庫密碼。
+  本機不設定的話會用 `data/pglite` 內嵌資料庫（不需要 Supabase 帳號）
 - `AUTH_USER` / `AUTH_PASSWORD`：站台 Basic Auth 帳號密碼，不設定的話網站不會要求
   登入（方便本機開發，但正式環境一定要設定，否則任何人都能看到內容）
 - `ADMIN_USER` / `ADMIN_PASSWORD`：管理後台（/admin）的第二層密碼，未設定時後台回 404
@@ -67,7 +68,7 @@ npm test
 - `SITE_URL`（選填）：通知信裡的後台連結用，不設則用 Vercel 提供的正式網址
 
 **GitHub repo 要設定的 Secrets**（Settings → Secrets and variables → Actions）：
-`TURSO_DATABASE_URL`、`TURSO_AUTH_TOKEN`。兩個 workflow 都只需要這兩個。
+`DATABASE_URL`（同上）。兩個 workflow 都只需要這一個。
 
 **部署步驟**：在 Vercel 按 Add New Project → Import 這個 GitHub repo，
 Framework 會自動辨識為 Next.js，貼上上面的環境變數後 Deploy 即可。
