@@ -463,6 +463,40 @@ export async function getListingFacets(
   };
 }
 
+// 「看圖找」頁：每個作品的件數與一張代表圖（優先精選商品的圖），在資料庫裡彙總。
+// 原本把四萬多件公開商品整批讀回來再自己數，每開一次頁面要傳幾十 MB
+export interface SeriesOverview {
+  total: number;
+  withoutSeries: number;
+  series: { name: string; count: number; image: string | null }[];
+}
+
+export async function getSeriesOverview(database: Db): Promise<SeriesOverview> {
+  const result = await database.execute(
+    `SELECT series AS name, COUNT(*) AS n,
+            (ARRAY_AGG(image_url ORDER BY is_featured DESC, scraped_at DESC, id DESC)
+               FILTER (WHERE image_url IS NOT NULL))[1] AS image
+     FROM listings
+     WHERE review_status = 'approved' AND content_rating = 'general'
+     GROUP BY series`,
+  );
+  const overview: SeriesOverview = { total: 0, withoutSeries: 0, series: [] };
+  for (const row of result.rows) {
+    const count = Number(row.n);
+    overview.total += count;
+    if (row.name === null || row.name === undefined) {
+      overview.withoutSeries = count;
+    } else {
+      overview.series.push({
+        name: String(row.name),
+        count,
+        image: row.image === null || row.image === undefined ? null : String(row.image),
+      });
+    }
+  }
+  return overview;
+}
+
 // 首頁區塊（精選、最新、背景圖）：各自只取幾件，不再為了這幾件載入全部商品
 export interface HomeSections {
   featured: ListingSummary[];

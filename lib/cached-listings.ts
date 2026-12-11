@@ -4,11 +4,12 @@ import {
   getComparablePairs,
   getHomeSections,
   getListingFacets,
+  getSeriesOverview,
 } from "./db/client";
 import type { ContentRating } from "./matching";
 
 // 首頁區塊與篩選選單計數：資料一天才抓一次，不必每個訪客都重查資料庫。
-// 一天自動重算一次（每次重算約讀 100 萬列，一小時一次會逼近 Turso 免費每月 5 億列讀取額度）；
+// 一天自動重算一次（每次重算都要掃過全部公開商品，沒必要每小時做一次）；
 // 後台審核寫入後呼叫 invalidateListingsCache 立即更新
 export const LISTINGS_TAG = "listings";
 const CACHE_SECONDS = 86400;
@@ -26,6 +27,12 @@ export const getCachedFacets = unstable_cache(
 export const getCachedHomeSections = unstable_cache(
   async () => getHomeSections(await getDb(), ICONIC_CHARACTERS),
   ["home-sections"],
+  { revalidate: CACHE_SECONDS, tags: [LISTINGS_TAG] },
+);
+
+export const getCachedSeriesOverview = unstable_cache(
+  async () => getSeriesOverview(await getDb()),
+  ["series-overview"],
   { revalidate: CACHE_SECONDS, tags: [LISTINGS_TAG] },
 );
 

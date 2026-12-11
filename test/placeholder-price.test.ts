@@ -5,6 +5,7 @@ import {
   getKnownSourceUrls,
   getListingsForEnrichment,
   getPlaceholderPriceCandidates,
+  getSeriesOverview,
   getPriceHistory,
   queryListingsPage,
   recordPriceSnapshots,
@@ -281,5 +282,32 @@ describe("lean reads for the scheduled jobs (database egress is metered)", () =>
     expect(rows[1]).toMatchObject({ contentRating: "adult", ratingSource: "manual" });
 
     expect(await getKnownSourceUrls(db)).toEqual(new Set(["https://e.com/u1", "https://e.com/u2"]));
+  });
+});
+
+describe("getSeriesOverview (finder page)", () => {
+  it("counts public items per series and picks a featured image first", async () => {
+    const db = await freshDb();
+    const add = (o: Partial<Listing>) => upsertListing(db, makeListing({ sourceUrl: `https://e.com/s/${Math.random()}`, ...o }));
+    await add({ series: "海賊王", imageUrl: "https://img/op-plain.jpg" });
+    await add({ series: "海賊王", imageUrl: "https://img/op-featured.jpg", isFeatured: true });
+    await add({ series: "海賊王", imageUrl: null });
+    await add({ series: "七龍珠", imageUrl: null });
+    await add({ series: null, imageUrl: "https://img/x.jpg" });
+    await add({ series: null, imageUrl: null });
+    // 不公開的都不算
+    await add({ series: "海賊王", reviewStatus: "pending" });
+    await add({ series: "海賊王", contentRating: "adult" });
+    await add({ series: "海賊王", price: 99999, reviewStatus: "hidden" });
+
+    const overview = await getSeriesOverview(db);
+    expect(overview.total).toBe(6);
+    expect(overview.withoutSeries).toBe(2);
+    expect(new Map(overview.series.map((s) => [s.name, s]))).toEqual(
+      new Map([
+        ["海賊王", { name: "海賊王", count: 3, image: "https://img/op-featured.jpg" }],
+        ["七龍珠", { name: "七龍珠", count: 1, image: null }],
+      ]),
+    );
   });
 });
