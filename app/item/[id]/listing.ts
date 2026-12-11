@@ -8,6 +8,6 @@ export const loadPublicListing = cache(async (rawId: string): Promise<StoredList
   if (!Number.isInteger(numericId) || numericId <= 0) return null;
   const db = await getDb();
   const listing = await getListingById(db, numericId);
-  if (!listing || listing.reviewStatus === "pending") return null;
+  if (!listing || listing.reviewStatus !== "approved") return null;
   return listing;
 });

@@ -2,10 +2,12 @@ import { createClient, type Client } from "@libsql/client";
 import fs from "node:fs";
 import path from "node:path";
 import { seriesRankSql, type ContentRating } from "../matching";
-import type { ProductVariant } from "../scrapers/types";
+import { PLACEHOLDER_PRICES, type ProductVariant } from "../scrapers/types";
 import { SCHEMA_SQL } from "./schema";
 
 export type StockStatus = "in_stock" | "sold_out" | "preorder";
+
+export type ReviewStatus = "pending" | "approved" | "hidden";
 
 export interface Listing {
   distributor: string;
@@ -27,7 +29,9 @@ export interface Listing {
   // 多版本（JSON 存於 variants_json；單一版本為 null）
   variants: ProductVariant[] | null;
   // 隔離待審：pending＝尚未人工看圖，不得出現在任何公開列表（2026-10-24 Terry 決定）
-  reviewStatus: "pending" | "approved";
+  // hidden＝店家沒有標真實售價（佔位價 99999 等），不公開、也不進審核佇列；
+  // 之後重抓到真實價格會自動回到 pending
+  reviewStatus: ReviewStatus;
 }
 
 export interface StoredListing extends Listing {
@@ -175,7 +179,10 @@ function rowToListing(row: Record<string, unknown>): StoredListing {
         : String(row.description),
     isFeatured: Number(row.isFeatured) === 1,
     variants: parseVariants(row.variantsJson),
-    reviewStatus: row.reviewStatus === "pending" ? "pending" : "approved",
+    reviewStatus:
+      row.reviewStatus === "pending" || row.reviewStatus === "hidden"
+        ? row.reviewStatus
+        : "approved",
   };
 }
 
@@ -198,7 +205,12 @@ export async function upsertListing(database: Client, listing: Listing): Promise
                                   ELSE excluded.content_rating END,
             rating_source = CASE WHEN listings.rating_source = 'manual'
                                  THEN 'manual'
-                                 ELSE excluded.rating_source END`,
+                                 ELSE excluded.rating_source END,
+            -- 審核結果重抓時不動，只有「有沒有真實售價」會改變狀態：
+            -- 變成佔位價 → 隱藏；隱藏中的商品抓到真實價格 → 照新商品的規則重新待審
+            review_status = CASE WHEN excluded.review_status = 'hidden' THEN 'hidden'
+                                 WHEN listings.review_status = 'hidden' THEN excluded.review_status
+                                 ELSE listings.review_status END`,
     args: {
       distributor: listing.distributor,
       name: listing.name,
@@ -300,10 +312,22 @@ function likeContains(text: string): string {
 
 // 列表分頁：篩選、排序、分頁都交給資料庫，瀏覽器每次只拿一頁
 // （原本整包送出全部商品，4 萬件時約 27 MB）
+// countTotal＝false：「載入更多」不需要總數（第一頁已經給過），少掃一次整張表
 export async function queryListingsPage(
   database: Client,
   query: ListingsQuery,
-): Promise<{ items: ListingSummary[]; total: number }> {
+  countTotal?: true,
+): Promise<{ items: ListingSummary[]; total: number }>;
+export async function queryListingsPage(
+  database: Client,
+  query: ListingsQuery,
+  countTotal: boolean,
+): Promise<{ items: ListingSummary[]; total: number | null }>;
+export async function queryListingsPage(
+  database: Client,
+  query: ListingsQuery,
+  countTotal = true,
+): Promise<{ items: ListingSummary[]; total: number | null }> {
   const where = ["review_status = 'approved'", "content_rating = ?"];
   const whereArgs: (string | number)[] = [query.contentRating];
   if (query.q) {
@@ -328,15 +352,17 @@ export async function queryListingsPage(
       ? { sql: "scraped_at DESC, id DESC", args: [] as string[] }
       : popularOrder();
 
+  const pageStatement = {
+    sql: `SELECT ${SUMMARY_COLUMNS} FROM listings WHERE ${whereSql}
+          ORDER BY ${order.sql} LIMIT ? OFFSET ?`,
+    args: [...whereArgs, ...order.args, query.limit, query.offset],
+  };
+  if (!countTotal) {
+    const page = await database.execute(pageStatement);
+    return { items: page.rows.map(rowToSummary), total: null };
+  }
   const [page, count] = await database.batch(
-    [
-      {
-        sql: `SELECT ${SUMMARY_COLUMNS} FROM listings WHERE ${whereSql}
-              ORDER BY ${order.sql} LIMIT ? OFFSET ?`,
-        args: [...whereArgs, ...order.args, query.limit, query.offset],
-      },
-      { sql: `SELECT COUNT(*) AS n FROM listings WHERE ${whereSql}`, args: whereArgs },
-    ],
+    [pageStatement, { sql: `SELECT COUNT(*) AS n FROM listings WHERE ${whereSql}`, args: whereArgs }],
     "read",
   );
   return { items: page.rows.map(rowToSummary), total: Number(count.rows[0].n) };
@@ -561,10 +587,34 @@ export async function setManualRating(
   });
 }
 
+// 既有資料的價格修正（每日 enrich 會跑）：寫回修正後的主價格與版本清單
+export async function setPriceAndVariants(
+  database: Client,
+  id: number,
+  price: number,
+  variants: ProductVariant[] | null,
+): Promise<void> {
+  await database.execute({
+    sql: "UPDATE listings SET price = :price, variants_json = :variantsJson WHERE id = :id",
+    args: { id, price, variantsJson: variants ? JSON.stringify(variants) : null },
+  });
+}
+
+// 把還掛著佔位價的商品全部隱藏；回傳這次新隱藏了幾件
+export async function hidePlaceholderPrices(database: Client): Promise<number> {
+  const result = await database.execute({
+    sql: `UPDATE listings SET review_status = 'hidden'
+          WHERE review_status != 'hidden'
+            AND (NOT (price > 1) OR price IN (${PLACEHOLDER_PRICES.map(() => "?").join(", ")}))`,
+    args: PLACEHOLDER_PRICES,
+  });
+  return Number(result.rowsAffected ?? 0);
+}
+
 export async function setReviewStatus(
   database: Client,
   id: number,
-  reviewStatus: "pending" | "approved",
+  reviewStatus: ReviewStatus,
 ): Promise<void> {
   await database.execute({
     sql: "UPDATE listings SET review_status = :reviewStatus WHERE id = :id",
@@ -767,9 +817,10 @@ export async function recordPriceSnapshots(database: Client): Promise<number> {
             FROM price_history h1
             WHERE h1.id = (SELECT MAX(h2.id) FROM price_history h2 WHERE h2.listing_id = h1.listing_id)
           ) last ON last.listing_id = l.id
-          WHERE last.listing_id IS NULL
-             OR last.price != l.price
-             OR last.stock_status != l.stock_status`,
+          WHERE l.review_status != 'hidden'
+            AND (last.listing_id IS NULL
+                 OR last.price != l.price
+                 OR last.stock_status != l.stock_status)`,
     args: { now: new Date().toISOString() },
   });
   return Number(result.rowsAffected ?? 0);

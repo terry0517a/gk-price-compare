@@ -9,7 +9,13 @@ import * as onegotoys from "./scrapers/onegotoys";
 import * as scctoys from "./scrapers/scctoys";
 import * as jigk from "./scrapers/jigk";
 import { newestByLastmod, parseSitemapEntries, parseSitemapIndex } from "./scrapers/sitemap";
-import { isBalancePaymentListing, type ScrapedProduct } from "./scrapers/types";
+import {
+  isBalancePaymentListing,
+  isPlaceholderPrice,
+  normalizeVariants,
+  resolvePrice,
+  type ScrapedProduct,
+} from "./scrapers/types";
 import {
   getDb,
   upsertListing,
@@ -18,6 +24,9 @@ import {
   replaceAllMatches,
   retryOnStaleSocket,
   recordPriceSnapshots,
+  setPriceAndVariants,
+  hidePlaceholderPrices,
+  type ReviewStatus,
 } from "./db/client";
 import {
   detectSeries,
@@ -189,17 +198,44 @@ export interface ScrapeSummary {
 //   general    → 待審（人工看圖才上首頁）
 //   suggestive → 待審（關鍵字可能低估：實際全裸卻只判擦邊，會落在較寬鬆的閘門後）
 //   adult      → 直接進最嚴格的專區，沒有低估風險
-export function reviewStatusFor(rating: ContentRating): "pending" | "approved" {
+//   沒有真實售價（佔位價 99999 等）→ 隱藏：不公開，也不佔審核佇列
+export function reviewStatusFor(rating: ContentRating, price?: number): ReviewStatus {
+  if (price !== undefined && isPlaceholderPrice(price)) return "hidden";
   return rating === "adult" ? "approved" : "pending";
+}
+
+// 既有資料的價格修正：清掉版本清單裡的佔位價，主價格是佔位價時改用最低的真實版本價。
+// 只寫入真的有變動的列；修完仍沒有真實價格的商品一律隱藏
+export async function repairPlaceholderPrices(
+  db: Client,
+  listings: { id: number; price: number; variants: ScrapedProduct["variants"] }[],
+): Promise<{ repaired: number; hidden: number }> {
+  let repaired = 0;
+  for (const l of listings) {
+    const variants = l.variants ? normalizeVariants(l.variants) : null;
+    const price = resolvePrice(l.price, variants);
+    const variantsChanged = JSON.stringify(variants) !== JSON.stringify(l.variants);
+    if (price === l.price && !variantsChanged) continue;
+    await setPriceAndVariants(db, l.id, price, variants);
+    repaired++;
+  }
+  return { repaired, hidden: await hidePlaceholderPrices(db) };
 }
 
 // 對全部 listings 回填作品/分級標記（只寫入有變動的列），並全量重建跨代理商配對表。
 // 新抓的商品在 upsert 時就帶好標記，這裡主要處理字典更新後的舊資料。
 export async function enrichAndMatch(
   db: Client,
-): Promise<{ enriched: number; matchPairs: number; priceSnapshots: number }> {
-  const db_ = db;
-  const priceSnapshots = await recordPriceSnapshots(db_);
+): Promise<{
+  enriched: number;
+  matchPairs: number;
+  priceSnapshots: number;
+  pricesRepaired: number;
+  pricesHidden: number;
+}> {
+  // 先修價格再記快照：佔位價不該被記進價格歷史
+  const prices = await repairPlaceholderPrices(db, await getAllListings(db));
+  const priceSnapshots = await recordPriceSnapshots(db);
   const listings = await getAllListings(db);
 
   const changed = listings
@@ -219,7 +255,13 @@ export async function enrichAndMatch(
   // 配對是約 20 秒的純運算，算完時閒置連線可能已斷；整表重建可安全重試
   await retryOnStaleSocket(() => replaceAllMatches(db, pairs));
 
-  return { enriched: changed.length, matchPairs: pairs.length, priceSnapshots };
+  return {
+    enriched: changed.length,
+    matchPairs: pairs.length,
+    priceSnapshots,
+    pricesRepaired: prices.repaired,
+    pricesHidden: prices.hidden,
+  };
 }
 
 export interface ScrapeOptions {
@@ -271,10 +313,12 @@ export async function runScrape(options: ScrapeOptions = {}): Promise<ScrapeSumm
           continue;
         }
         const contentRating = detectRating(product.name);
+        // 主標價是佔位價（99999 等）時改用最低的真實版本價；都沒有就隱藏
+        const price = resolvePrice(product.price, product.variants);
         await upsertListing(db, {
           distributor: distributor.id,
           name: product.name,
-          price: product.price,
+          price,
           currency: "TWD",
           stockStatus: product.stockStatus,
           sourceUrl: url,
@@ -290,7 +334,7 @@ export async function runScrape(options: ScrapeOptions = {}): Promise<ScrapeSumm
           variants: product.variants,
           // 隔離待審：關鍵字判「一般」的新商品先隱藏，人工看圖放行才上首頁；
           // 性感系/18+ 反正只進各自專區，直接放行（重抓不會把 approved 退回）
-          reviewStatus: reviewStatusFor(contentRating),
+          reviewStatus: reviewStatusFor(contentRating, price),
         });
         success++;
         items.push({
@@ -298,7 +342,7 @@ export async function runScrape(options: ScrapeOptions = {}): Promise<ScrapeSumm
           url,
           ok: true,
           name: product.name,
-          price: product.price,
+          price,
           stockStatus: product.stockStatus,
         });
       } catch (err) {

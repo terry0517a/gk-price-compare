@@ -13,5 +13,6 @@ export async function GET(request: NextRequest) {
   }
   const query = parseListingsParams(Object.fromEntries(searchParams), contentRating);
   const db = await getDb();
-  return NextResponse.json(await queryListingsPage(db, query));
+  // 第一頁由伺服器頁面直接渲染並帶總數；這裡只服務「載入更多」，後續頁不重算總數
+  return NextResponse.json(await queryListingsPage(db, query, query.offset === 0));
 }

@@ -19,7 +19,7 @@ import * as gknation from "../lib/scrapers/gknation";
 import * as onegotoys from "../lib/scrapers/onegotoys";
 import * as scctoys from "../lib/scrapers/scctoys";
 import * as jigk from "../lib/scrapers/jigk";
-import { isBalancePaymentListing, type ScrapedProduct } from "../lib/scrapers/types";
+import { isBalancePaymentListing, resolvePrice, type ScrapedProduct } from "../lib/scrapers/types";
 
 const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
@@ -212,10 +212,12 @@ async function main() {
           skipped++;
         } else {
           const contentRating = detectRating(product.name);
+        // 主標價是佔位價（99999 等）時改用最低的真實版本價；都沒有就隱藏
+        const price = resolvePrice(product.price, product.variants);
           await upsertListing(db, {
             distributor: source.id,
             name: product.name,
-            price: product.price,
+            price,
             currency: "TWD",
             stockStatus: product.stockStatus,
             sourceUrl: url,
@@ -228,7 +230,7 @@ async function main() {
             isFeatured: false,
             variants: product.variants,
             // 隔離待審：一般分級新商品隱藏待人工看圖
-            reviewStatus: reviewStatusFor(contentRating),
+            reviewStatus: reviewStatusFor(contentRating, price),
           });
           ok++;
         }

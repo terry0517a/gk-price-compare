@@ -15,6 +15,22 @@ export interface ScrapedProduct {
   variants: ProductVariant[] | null;
 }
 
+// 店家對「售罄、結單、代購請聊聊」的商品常標一個佔位價（99999、0、1…），那不是售價：
+// 入庫後會被當成真實價格顯示，還會在「高價優先」排序時擠到最前面（2026-12-09 Terry 發現）
+export const PLACEHOLDER_PRICES = [99999, 999999, 9999999, 99999999];
+
+export function isPlaceholderPrice(price: number): boolean {
+  return !(price > 1) || PLACEHOLDER_PRICES.includes(price);
+}
+
+// 商品的真實售價：主標價是佔位價時，改用版本裡最低的真實價格；
+// 連版本都沒有真實價格就原樣回傳（呼叫端據此把商品隱藏）
+export function resolvePrice(price: number, variants: ProductVariant[] | null): number {
+  if (!isPlaceholderPrice(price)) return price;
+  const real = (variants ?? []).map((v) => v.price).filter((p) => !isPlaceholderPrice(p));
+  return real.length > 0 ? Math.min(...real) : price;
+}
+
 // 版本清單去重並檢查：少於兩個不同版本就視為單一版本（null）
 export function normalizeVariants(
   raw: { label?: unknown; price?: unknown }[],
@@ -24,7 +40,8 @@ export function normalizeVariants(
   for (const v of raw) {
     const label = String(v.label ?? "").trim();
     const price = Number(v.price);
-    if (!label || !Number.isFinite(price) || price <= 0) continue;
+    // 佔位價的版本（例如「補尾款 99999」）不是可買的價格，不列入
+    if (!label || !Number.isFinite(price) || isPlaceholderPrice(price)) continue;
     const key = `${label}|${price}`;
     if (seen.has(key)) continue;
     seen.add(key);

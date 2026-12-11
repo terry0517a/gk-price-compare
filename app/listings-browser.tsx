@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ListingFacets, ListingSummary, ListingsQuery, StockStatus } from "@/lib/db/client";
 import { distributorLabel } from "@/lib/distributors";
 import { listingsSearchString } from "@/lib/listings-query";
@@ -39,20 +39,42 @@ export default function ListingsBrowser({
     router.push(`${basePath}${listingsSearchString(next)}`, { scroll: false });
   };
 
-  const loadMore = async () => {
-    const search = listingsSearchString(query);
-    const params = new URLSearchParams(search.slice(1));
-    params.set("rating", query.contentRating);
-    params.set("offset", String(items.length));
-    setLoading(true);
-    setLoadError(false);
-    try {
+  const fetchPage = useCallback(
+    async (offset: number): Promise<ListingSummary[]> => {
+      const params = new URLSearchParams(listingsSearchString(query).slice(1));
+      params.set("rating", query.contentRating);
+      params.set("offset", String(offset));
       const response = await fetch(`/api/listings?${params}`);
       if (!response.ok) throw new Error(String(response.status));
       const page: { items: ListingSummary[] } = await response.json();
+      return page.items;
+    },
+    [query],
+  );
+
+  // 下一頁先在背景抓好：按「載入更多」時資料通常已經到了，不必等伺服器
+  // （主機閒置後第一次查詢要好幾秒，這段等待改成發生在使用者還在看目前這頁的時候）
+  const prefetched = useRef<{ offset: number; page: Promise<ListingSummary[]> } | null>(null);
+  const hasMore = total > items.length;
+  useEffect(() => {
+    if (!hasMore || prefetched.current?.offset === items.length) return;
+    const page = fetchPage(items.length);
+    // 失敗留到真的按下去時再處理（那時會重抓一次），這裡只避免未處理的錯誤訊息
+    page.catch(() => {});
+    prefetched.current = { offset: items.length, page };
+  }, [hasMore, items.length, fetchPage]);
+
+  const loadMore = async () => {
+    const offset = items.length;
+    setLoading(true);
+    setLoadError(false);
+    try {
+      const ready = prefetched.current?.offset === offset ? prefetched.current.page : null;
+      // 預抓失敗（例如剛好斷線）就當場重抓一次
+      const pageItems = await (ready ? ready.catch(() => fetchPage(offset)) : fetchPage(offset));
       setItems((current) => {
         const seen = new Set(current.map((l) => l.id));
-        return [...current, ...page.items.filter((l) => !seen.has(l.id))];
+        return [...current, ...pageItems.filter((l) => !seen.has(l.id))];
       });
     } catch {
       setLoadError(true);
