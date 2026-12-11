@@ -1,8 +1,8 @@
 import postgres from "postgres";
 import type { RawConnection, ResultSet, SqlValue } from "./driver";
 
-// 連 Supabase（或任何 PostgreSQL）。
-// prepare: false —— Supabase 的連線池（transaction 模式，6543 埠）不支援預備語句
+// 連 Neon（或任何 PostgreSQL）。
+// prepare: false —— 連線池（Neon 的 -pooler 主機是 PgBouncer transaction 模式）不支援預備語句
 export function connectPostgres(url: string): RawConnection {
   const host = new URL(url).hostname;
   const local = host === "localhost" || host === "127.0.0.1" || host === "::1";

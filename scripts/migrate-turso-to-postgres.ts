@@ -1,5 +1,5 @@
-// 一次性搬家：把 Turso 的全部資料複製到 Supabase。可重複執行（已搬過的會略過）。
-// 用法：npx tsx --env-file=.env.local scripts/migrate-turso-to-supabase.ts
+// 一次性搬家：把 Turso 的全部資料複製到新的 PostgreSQL（Neon）。可重複執行（已搬過的會略過）。
+// 用法：npx tsx --env-file=.env.local scripts/migrate-turso-to-postgres.ts
 // 需要的設定：TURSO_DATABASE_URL、TURSO_AUTH_TOKEN（舊）與 DATABASE_URL（新）
 import { createClient } from "@libsql/client";
 import { createDb, databaseUrl } from "../lib/db/client";
@@ -10,10 +10,10 @@ async function main() {
   const tursoToken = process.env.TURSO_AUTH_TOKEN?.replace(/\s+/g, "");
   const targetUrl = databaseUrl();
   if (!tursoUrl) throw new Error("沒有設定 TURSO_DATABASE_URL（舊資料庫）");
-  if (!targetUrl) throw new Error("沒有設定 DATABASE_URL（Supabase 連線網址）");
+  if (!targetUrl) throw new Error("沒有設定 DATABASE_URL（Neon 連線網址）");
 
   const source = createClient({ url: tursoUrl, authToken: tursoToken });
-  console.log("連線到 Supabase，建立資料表…");
+  console.log("連線到新資料庫，建立資料表…");
   const target = await createDb(targetUrl);
 
   console.log("開始複製資料：");

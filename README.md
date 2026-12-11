@@ -33,7 +33,7 @@ npm run scrape -- --limit=5   # 只抓前 5 筆，測試用
 ```
 
 本機沒有設定 `DATABASE_URL` 時，資料存在 `data/pglite`（內嵌的 PostgreSQL，未進版本控制）。
-線上用 Supabase（雲端 PostgreSQL），見下方「部署」章節。
+線上用 Neon（雲端 PostgreSQL），見下方「部署」章節。
 
 ## 開發伺服器
 
@@ -51,15 +51,19 @@ npm test
 
 ## 部署
 
-網站部署在 Vercel（免費 Hobby 方案，函式區域設在東京 `hnd1`，與 Supabase 同區），
-資料庫用 Supabase（免費方案的雲端 PostgreSQL，2026-11-30 從 Turso 搬過來），用 Basic Auth（帳號密碼）限制只有自己能看到網站內容。
-抓取不在網站上跑：每日抓取與全目錄回填都由 GitHub Actions 直接執行腳本寫入 Supabase。
+網站部署在 Vercel（免費 Hobby 方案，函式區域設在新加坡 `sin1`，與資料庫同區；Neon 沒有東京機房），
+資料庫用 Neon（免費方案的雲端 PostgreSQL，2026-12 從 Turso 搬過來），用 Basic Auth（帳號密碼）限制只有自己能看到網站內容。
+抓取不在網站上跑：每日抓取與全目錄回填都由 GitHub Actions 直接執行腳本寫入 Neon。
 
 **Vercel 專案要設定的環境變數**（本機測試則複製 `.env.example` 為 `.env.local`）：
 
-- `DATABASE_URL`：Supabase 的連線網址。到 Supabase 專案頁上方按 **Connect**，
-  選 **Transaction pooler**（6543 埠）那一條，把 `[YOUR-PASSWORD]` 換成資料庫密碼。
-  本機不設定的話會用 `data/pglite` 內嵌資料庫（不需要 Supabase 帳號）
+- `DATABASE_URL`：Neon 的連線網址。到 Neon 專案頁按 **Connect**，打開 **Connection pooling**，
+  複製整條 `postgresql://…`（主機名稱裡有 `-pooler`）。
+  本機不設定的話會用 `data/pglite` 內嵌資料庫（不需要 Neon 帳號）
+
+Neon 免費方案要留意的額度（每專案每月）：對外傳輸 5 GB、運算 100 CU-小時、容量 1 GB；
+傳輸或運算用完會整個停到下個月。排程因此只讀需要的欄位（見 `lib/db/client.ts` 的精簡讀取）。
+閒置 5 分鐘資料庫會休眠，下一次查詢自動喚醒；對外公開時升級付費方案即可關閉休眠。
 - `AUTH_USER` / `AUTH_PASSWORD`：站台 Basic Auth 帳號密碼，不設定的話網站不會要求
   登入（方便本機開發，但正式環境一定要設定，否則任何人都能看到內容）
 - `ADMIN_USER` / `ADMIN_PASSWORD`：管理後台（/admin）的第二層密碼，未設定時後台回 404

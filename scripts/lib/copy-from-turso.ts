@@ -1,4 +1,4 @@
-// 把舊的 Turso（SQLite）資料整份複製到新的 PostgreSQL（Supabase）。
+// 把舊的 Turso（SQLite）資料整份複製到新的 PostgreSQL（Neon）。
 // 可以重複執行：已經搬過的列會略過，所以中途斷線重跑一次即可。
 import type { Client } from "@libsql/client";
 import type { Db, SqlValue } from "../../lib/db/driver";

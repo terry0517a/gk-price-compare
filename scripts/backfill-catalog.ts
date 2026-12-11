@@ -3,7 +3,7 @@
 // 預設「四家並行」：每晚每家各抓一批（各自節流互不影響），最後統一彙整配對。
 import {
   getDb,
-  getAllListings,
+  getKnownSourceUrls,
   upsertListing,
   upsertBackfillProgress,
   isWriteBlocked,
@@ -168,10 +168,10 @@ async function main() {
 
   const db = await getDb();
   if (isWriteBlocked(db)) {
-    console.error("資料庫是唯讀狀態（Supabase 空間用完時會這樣），本批回填不會存進任何資料，直接以失敗結束。");
+    console.error("資料庫是唯讀狀態，本批回填不會存進任何資料，直接以失敗結束。");
     process.exit(1);
   }
-  const existing = new Set((await getAllListings(db)).map((l) => l.sourceUrl));
+  const existing = await getKnownSourceUrls(db);
 
   const sources = distArg ? SOURCES.filter((s) => s.id === distArg) : SOURCES;
 

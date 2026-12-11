@@ -1,4 +1,4 @@
-// 資料庫存取的共同介面。正式環境連 Supabase（PostgreSQL），測試與本機無設定時用內嵌的 PGlite，
+// 資料庫存取的共同介面。正式環境連 Neon（PostgreSQL），測試與本機無設定時用內嵌的 PGlite，
 // 兩者都包成同一個 Db，其他程式不需要知道底下是哪一種。
 
 export type SqlValue = string | number | null;

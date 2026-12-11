@@ -581,7 +581,7 @@ describe("visible listings index", () => {
 });
 
 describe("schema security", () => {
-  it("turns on row level security for every table (Supabase exposes public tables through its API)", async () => {
+  it("turns on row level security for every table (hosted Postgres services can expose public tables through an API)", async () => {
     const db = await freshDb();
     const result = await db.execute(
       "SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND NOT relrowsecurity",
@@ -591,7 +591,7 @@ describe("schema security", () => {
 });
 
 describe("ensureSchema when the database is read-only", () => {
-  // Supabase 空間用完時整個資料庫變唯讀；用同一個設定在內嵌資料庫重現
+  // 資料庫被設成唯讀時（例如服務商因額度而限制寫入）；用同一個設定在內嵌資料庫重現
   const READ_ONLY = "SET default_transaction_read_only = on";
 
   it("keeps serving reads and flags the connection when the schema already exists", async () => {

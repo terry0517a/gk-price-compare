@@ -2,7 +2,7 @@ import { runScrape } from "../lib/scrape-runner";
 import { getDb, isWriteBlocked } from "../lib/db/client";
 
 const BLOCKED_MESSAGE =
-  "資料庫是唯讀狀態（Supabase 空間用完時會這樣），本次抓取不會存進任何資料，直接以失敗結束。";
+  "資料庫是唯讀狀態，本次抓取不會存進任何資料，直接以失敗結束。";
 
 async function main() {
   const limitArg = process.argv.find((a) => a.startsWith("--limit="));

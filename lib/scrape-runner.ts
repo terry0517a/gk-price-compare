@@ -19,7 +19,8 @@ import {
 import {
   getDb,
   upsertListing,
-  getAllListings,
+  getListingsForEnrichment,
+  getPlaceholderPriceCandidates,
   updateListingEnrichment,
   replaceAllMatches,
   retryOnStaleSocket,
@@ -234,9 +235,10 @@ export async function enrichAndMatch(
   pricesHidden: number;
 }> {
   // 先修價格再記快照：佔位價不該被記進價格歷史
-  const prices = await repairPlaceholderPrices(db, await getAllListings(db));
+  const prices = await repairPlaceholderPrices(db, await getPlaceholderPriceCandidates(db));
   const priceSnapshots = await recordPriceSnapshots(db);
-  const listings = await getAllListings(db);
+  // 只讀配對與分級需要的欄位（不含描述、圖片、版本），節省資料庫的對外傳輸量
+  const listings = await getListingsForEnrichment(db);
 
   const changed = listings
     .map((l) => ({ id: l.id, series: detectSeries(l.name), rating: detectRating(l.name), prev: l }))

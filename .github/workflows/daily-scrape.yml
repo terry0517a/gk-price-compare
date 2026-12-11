@@ -1,7 +1,7 @@
 # 每天自動抓取各代理商最新一批商品的價格與庫存（全自動網站的第一根支柱）。
 # 時間：UTC 02:00 ＝ 台北 10:00；也可在 GitHub Actions 頁面手動觸發。
 #
-# 直接在 Actions 內執行抓取腳本、寫入 Supabase，不經過網站：
+# 直接在 Actions 內執行抓取腳本、寫入 Neon，不經過網站：
 # 網站（Vercel）只負責讀資料庫，抓取不受 serverless 函式的時間限制，
 # 也不需要先把網站叫醒。與每晚的 catalog-backfill 同一種跑法。
 name: Daily scrape

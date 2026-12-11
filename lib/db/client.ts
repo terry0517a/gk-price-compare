@@ -40,13 +40,13 @@ export interface StoredListing extends Listing {
 }
 
 // 網址寫法：
-//   postgres://…          → Supabase／任何 PostgreSQL
+//   postgres://…          → Neon／任何 PostgreSQL
 //   pglite:memory         → 內嵌 PostgreSQL，放記憶體（測試用）
 //   pglite:<資料夾路徑>   → 內嵌 PostgreSQL，存在本機資料夾（本機沒設定資料庫時用）
 export async function createDb(url: string): Promise<Db> {
   let db: Db;
   if (url.startsWith("pglite:")) {
-    // 動態載入：正式環境連 Supabase，不需要把內嵌資料庫打包進網站
+    // 動態載入：正式環境連 Neon，不需要把內嵌資料庫打包進網站
     const { connectPglite } = await import("./pglite");
     const target = url.slice("pglite:".length);
     db = wrapConnection(connectPglite(target === "memory" ? undefined : target));
@@ -57,7 +57,7 @@ export async function createDb(url: string): Promise<Db> {
   return db;
 }
 
-// 資料庫進入唯讀狀態時（Supabase 免費方案空間用完會這樣）一切寫入都會失敗：
+// 資料庫進入唯讀狀態時（服務商因額度限制寫入時會這樣）一切寫入都會失敗：
 // 資料表已存在就照常提供讀取，否則網站每次冷啟動都直接失敗
 const writeBlockedClients = new WeakSet<Db>();
 
@@ -115,7 +115,7 @@ export function getDb(): Promise<Db> {
     // 線上（Vercel）與排程（GitHub Actions）沒設定就直接失敗：
     // 不能悄悄改用內嵌資料庫，否則抓取會「成功」寫進一個跑完就消失的地方
     if (!url && (process.env.VERCEL || process.env.CI)) {
-      return Promise.reject(new Error("沒有設定 DATABASE_URL（Supabase 連線網址）"));
+      return Promise.reject(new Error("沒有設定 DATABASE_URL（Neon 連線網址）"));
     }
     // 本機沒設定：用內嵌資料庫（存在 data/pglite），不會碰到線上資料
     defaultDb = createDb(url ?? "pglite:data/pglite");
@@ -243,6 +243,65 @@ export async function getAllListings(database: Db): Promise<StoredListing[]> {
     `SELECT ${LISTING_COLUMNS} FROM listings ORDER BY scraped_at DESC`,
   );
   return result.rows.map((row) => rowToListing(row as unknown as Record<string, unknown>));
+}
+
+// ── 排程（每日抓取、夜間回填）專用的精簡讀取 ──
+// 免費資料庫每月對外傳輸量有限（Neon 每專案 5 GB，用完整個專案停到下個月）。
+// 排程每天都要掃過全部商品，只拿真正用得到的欄位，傳輸量約為整列讀取的十分之一
+// （商品描述最佔空間，而這些流程完全用不到）。
+
+export interface EnrichmentRow {
+  id: number;
+  distributor: string;
+  name: string;
+  series: string | null;
+  contentRating: ContentRating;
+  ratingSource: "auto" | "manual";
+}
+
+// 判斷作品／分級、計算同款配對所需的欄位
+export async function getListingsForEnrichment(database: Db): Promise<EnrichmentRow[]> {
+  const result = await database.execute(
+    `SELECT id, distributor, name, series, content_rating AS "contentRating",
+            rating_source AS "ratingSource"
+     FROM listings ORDER BY id`,
+  );
+  return result.rows.map((row) => ({
+    id: Number(row.id),
+    distributor: String(row.distributor),
+    name: String(row.name),
+    series: row.series === null || row.series === undefined ? null : String(row.series),
+    contentRating: (row.contentRating as ContentRating) ?? "general",
+    ratingSource: row.ratingSource === "manual" ? "manual" : "auto",
+  }));
+}
+
+// 可能需要修正價格的商品：主價格是佔位價，或版本清單裡夾著佔位價。
+// 版本存成 JSON 文字，用樣式比對找出 "price":99999 這類片段；新抓的商品入庫前就已清掉，
+// 所以平常這裡幾乎查不到東西
+export async function getPlaceholderPriceCandidates(
+  database: Db,
+): Promise<{ id: number; price: number; variants: ProductVariant[] | null }[]> {
+  const inVariants = `"price":(0|1|${PLACEHOLDER_PRICES.join("|")})[,}]`;
+  const result = await database.execute({
+    sql: `SELECT id, price, variants_json AS "variantsJson" FROM listings
+          WHERE NOT (price > 1)
+             OR price IN (${PLACEHOLDER_PRICES.map(() => "?").join(", ")})
+             OR variants_json ~ ?
+          ORDER BY id`,
+    args: [...PLACEHOLDER_PRICES, inVariants],
+  });
+  return result.rows.map((row) => ({
+    id: Number(row.id),
+    price: Number(row.price),
+    variants: parseVariants(row.variantsJson),
+  }));
+}
+
+// 回填用：已經入庫的商品網址（只拿網址，不拿整列）
+export async function getKnownSourceUrls(database: Db): Promise<Set<string>> {
+  const result = await database.execute("SELECT source_url FROM listings");
+  return new Set(result.rows.map((row) => String(row.source_url)));
 }
 
 // 列表頁專用：省略 description（單筆可達 600 字，整站列表會多傳數十 MB）

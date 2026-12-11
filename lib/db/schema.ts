@@ -1,4 +1,4 @@
-// 資料庫結構（PostgreSQL／Supabase）。放在 TypeScript 模組而不是獨立的 .sql 檔：
+// 資料庫結構（PostgreSQL；線上用 Neon）。放在 TypeScript 模組而不是獨立的 .sql 檔：
 // Vercel 的 serverless 函式只打包程式有 import 的檔案，用 fs 讀 .sql 會在線上找不到檔案。
 //
 // 改結構時：語句必須可以重複執行（IF NOT EXISTS），並把 SCHEMA_VERSION 加一。
@@ -8,7 +8,7 @@ export const SCHEMA_VERSION = 1;
 // 幾個設計決定：
 // - 時間欄位維持 ISO 字串（TEXT）：與原本 Turso 的資料、程式裡的字串比較完全相容
 // - COLLATE "C"：照位元組順序排序，結果不受資料庫語系設定影響（ISO 時間字串排序才可靠）
-// - ROW LEVEL SECURITY：Supabase 會把 public 的資料表經由它的公開 API 對外開放，
+// - ROW LEVEL SECURITY：有些服務（Supabase、Neon 的 Data API）能把 public 的資料表經由公開 API 對外開放，
 //   開啟後（且不建任何政策）外部一律讀不到；網站用的資料庫帳號是擁有者，不受影響
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_version (

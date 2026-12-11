@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { freshDb } from "./db/helpers";
 import {
   getAllListings,
+  getKnownSourceUrls,
+  getListingsForEnrichment,
+  getPlaceholderPriceCandidates,
   getPriceHistory,
   queryListingsPage,
   recordPriceSnapshots,
@@ -226,5 +229,57 @@ describe("queryListingsPage without a total (load more)", () => {
     const page = await queryListingsPage(db, query, false);
     expect(page.items).toHaveLength(6);
     expect(page.total).toBeNull();
+  });
+});
+
+describe("lean reads for the scheduled jobs (database egress is metered)", () => {
+  it("finds only the rows whose headline or variant prices are placeholders", async () => {
+    const db = await freshDb();
+    await upsertListing(db, makeListing({ name: "正常", sourceUrl: "https://e.com/n1", price: 3000 }));
+    await upsertListing(
+      db,
+      makeListing({
+        name: "正常多版本（價格裡有 9 但不是佔位價）",
+        sourceUrl: "https://e.com/n2",
+        price: 1999,
+        variants: [{ label: "標準", price: 1999 }, { label: "豪華", price: 199999 }],
+      }),
+    );
+    await upsertListing(db, makeListing({ name: "主價佔位", sourceUrl: "https://e.com/p1", price: 99999 }));
+    await upsertListing(db, makeListing({ name: "主價為零", sourceUrl: "https://e.com/p2", price: 0 }));
+    await upsertListing(
+      db,
+      makeListing({
+        name: "只有版本佔位",
+        sourceUrl: "https://e.com/p3",
+        price: 4450,
+        variants: [{ label: "訂金", price: 4450 }, { label: "全款", price: 999999 }, { label: "另一款訂金", price: 4600 }],
+      }),
+    );
+
+    const byId = new Map((await getAllListings(db)).map((l) => [l.id, l.name]));
+    const candidates = await getPlaceholderPriceCandidates(db);
+    expect(candidates.map((c) => byId.get(c.id)).sort()).toEqual(["主價佔位", "主價為零", "只有版本佔位"].sort());
+    expect(candidates.find((c) => byId.get(c.id) === "只有版本佔位")?.variants).toHaveLength(3);
+
+    // 每日 enrich 走的就是這條精簡路徑：版本裡的佔位價也要被清掉
+    await enrichAndMatch(db);
+    const repaired = (await getAllListings(db)).find((l) => l.name === "只有版本佔位");
+    expect(repaired?.variants).toEqual([{ label: "訂金", price: 4450 }, { label: "另一款訂金", price: 4600 }]);
+    expect(await getPlaceholderPriceCandidates(db)).toHaveLength(2); // 剩下兩件已隱藏、沒有真實價格的
+  });
+
+  it("returns enrichment rows without the heavy columns, and known urls as a set", async () => {
+    const db = await freshDb();
+    await upsertListing(db, makeListing({ sourceUrl: "https://e.com/u1", description: "很長的介紹".repeat(100), series: "七龍珠" }));
+    await upsertListing(db, makeListing({ sourceUrl: "https://e.com/u2", contentRating: "adult", ratingSource: "manual" }));
+
+    const rows = await getListingsForEnrichment(db);
+    expect(rows).toHaveLength(2);
+    expect(Object.keys(rows[0]).sort()).toEqual(["contentRating", "distributor", "id", "name", "ratingSource", "series"]);
+    expect(rows[0].series).toBe("七龍珠");
+    expect(rows[1]).toMatchObject({ contentRating: "adult", ratingSource: "manual" });
+
+    expect(await getKnownSourceUrls(db)).toEqual(new Set(["https://e.com/u1", "https://e.com/u2"]));
   });
 });

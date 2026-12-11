@@ -1,5 +1,5 @@
 # 全目錄回填：每晚自動抓一批（一家吃完換下一家），直到全部代理商入庫完畢。
-# GitHub Actions 直接執行（繞過 Render 100 秒限制），直接寫入 Supabase。
+# GitHub Actions 直接執行（繞過 Render 100 秒限制），直接寫入 Neon。
 name: Catalog backfill
 
 on:

@@ -26,7 +26,7 @@ export async function GET() {
     return NextResponse.json({
       ok: true,
       databaseUrlSet: urlSet,
-      // 資料庫唯讀＝抓取存不進去（Supabase 空間用完時會這樣）
+      // 資料庫唯讀＝抓取存不進去
       databaseReadOnly: isWriteBlocked(db),
       listingCount: Number(result.rows[0].count),
       pendingReview: Number(pending.rows[0].count),
