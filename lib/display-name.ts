@@ -1,0 +1,21 @@
+// 顯示用的商品名稱：店家標題開頭常塞給自家客人看的狀態與客服訊息
+// （【已結單需要請洽客服】、〘 不二GK 〙預購、【售罄展示追加請私訊客服@…】），
+// 在比價網站上是雜訊，還把真正的品名擠到看不見。狀態由卡片上的貼紙表達。
+// 只影響顯示；搜尋、配對、分級仍用原始名稱。
+
+const LEADING_GROUP = /^\s*(?:【[^】]{0,40}】|〘[^〙]{0,40}〙|《\s*(?:預購|現貨|代購|廠商現貨|海外現貨|限量預購)[^》]{0,10}》|[(（][^)）]{0,12}[)）])\s*/;
+const LEADING_WORD = /^\s*(?:預購|現貨|代購請聊聊|代購|受鑿|結單|已結單|售罄|絕版)\s*[｜|:：\-－]?\s*/;
+// 玩具給庫在結尾加的六碼日期（260820）
+const TRAILING_CODE = /\s+\d{6}\s*$/;
+
+export function displayName(name: string): string {
+  let text = name;
+  for (let i = 0; i < 6; i++) {
+    const next = text.replace(LEADING_GROUP, "").replace(LEADING_WORD, "");
+    if (next === text) break;
+    text = next;
+  }
+  text = text.replace(TRAILING_CODE, "").replace(/\s+/g, " ").trim();
+  // 整個標題都是括號內容時不要清成空白
+  return text.length >= 4 ? text : name.trim();
+}

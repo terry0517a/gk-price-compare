@@ -12,13 +12,35 @@ export default function PriceTag({
   listing,
   size,
   className = "",
+  grouped = false,
 }: {
-  listing: { price: number; fullPrice: number | null; depositPrice: number | null; variants: ProductVariant[] | null };
+  listing: {
+    price: number;
+    fullPrice: number | null;
+    depositPrice: number | null;
+    variants: ProductVariant[] | null;
+    groupSellers?: number;
+    groupMinPrice?: number | null;
+  };
   size: keyof typeof SIZES;
   className?: string;
+  // 列表卡片用：這張卡代表好幾家在賣的同一件商品時，顯示各家之中的最低全款價
+  grouped?: boolean;
 }) {
   const d = priceDisplay(listing);
   const s = SIZES[size];
+  const sellers = listing.groupSellers ?? 1;
+  if (grouped && sellers > 1 && listing.groupMinPrice != null) {
+    return (
+      <div className={className}>
+        <p className={`${s.main} price-main`}>
+          <span className={`${s.unit} font-bold not-italic text-slate-500`}>最低 NT$ </span>
+          {listing.groupMinPrice.toLocaleString()}
+        </p>
+        <p className={`${s.sub} font-bold text-slate-400`}>{sellers} 家在賣 · 點進去比價</p>
+      </div>
+    );
+  }
   return (
     <div className={className}>
       <p className={`${s.main} price-main`}>

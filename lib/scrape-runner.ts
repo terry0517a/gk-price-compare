@@ -21,6 +21,8 @@ import {
   upsertListing,
   getListingsForEnrichment,
   setPopularity,
+  setGroups,
+  approvePending,
   getPlaceholderPriceCandidates,
   updateListingEnrichment,
   replaceAllMatches,
@@ -38,6 +40,11 @@ import {
 } from "./matching";
 import { derivePrices, toListingPrices } from "./pricing";
 import { popularityScore } from "./popularity";
+import { computeGroups } from "./grouping";
+import { extractStudio, studioKey, type StudioStat } from "./studio";
+
+// 自動放行要比人工審核頁的「信任」門檻（3 件）更嚴：這裡沒有人看圖
+const AUTO_APPROVE_MIN_CLEAN = 5;
 
 const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
@@ -244,6 +251,8 @@ export async function enrichAndMatch(
   priceSnapshots: number;
   pricesRepaired: number;
   pricesHidden: number;
+  autoApproved: number;
+  groupedListings: number;
 }> {
   // 先修價格再記快照：佔位價不該被記進價格歷史
   const prices = await repairPlaceholderPrices(db, await getPlaceholderPriceCandidates(db));
@@ -276,21 +285,72 @@ export async function enrichAndMatch(
     sellers.get(p.listingId)!.add(p.matchedListingId);
     sellers.get(p.matchedListingId)!.add(p.listingId);
   }
+  const scoreOf = new Map<number, number>();
   const rescored = listings
-    .map((l) => ({
-      id: l.id,
-      before: l.popularity,
-      popularity: popularityScore({
+    .map((l) => {
+      const popularity = popularityScore({
         name: l.name,
         series: detectSeries(l.name),
         stockStatus: l.stockStatus,
         hasImage: l.hasImage,
         fullPrice: l.fullPrice,
         otherSellers: sellers.get(l.id)?.size ?? 0,
-      }),
-    }))
+      });
+      scoreOf.set(l.id, popularity);
+      return { id: l.id, before: l.popularity, popularity };
+    })
     .filter((s) => s.popularity !== s.before);
   await retryOnStaleSocket(() => setPopularity(db, rescored));
+
+  // 工作室信譽自動放行：某工作室已有夠多件公開的一般商品、而且從沒出過性感系或 18+，
+  // 它被關鍵字判為「一般」的待審商品就直接上架（待審佇列有數萬件，人工看不完）。
+  // 人工分級過的（ratingSource=manual）不碰
+  const ratingOf = new Map(listings.map((l) => [l.id, l.contentRating]));
+  for (const u of changed) ratingOf.set(u.id, u.prev.ratingSource === "manual" ? u.prev.contentRating : u.rating);
+  const studioStats = new Map<string, StudioStat>();
+  const studioOf = new Map<number, string>();
+  for (const l of listings) {
+    const studio = extractStudio(l.name);
+    if (!studio) continue;
+    const key = studioKey(studio);
+    studioOf.set(l.id, key);
+    let stat = studioStats.get(key);
+    if (!stat) studioStats.set(key, (stat = { studio: key, approvedGeneral: 0, risky: 0 }));
+    const rating = ratingOf.get(l.id);
+    if (rating !== "general") stat.risky++;
+    else if (l.reviewStatus === "approved") stat.approvedGeneral++;
+  }
+  const autoApproved = listings
+    .filter((l) => {
+      if (l.reviewStatus !== "pending" || l.ratingSource === "manual") return false;
+      if (ratingOf.get(l.id) !== "general" || !l.hasImage) return false;
+      const stat = studioStats.get(studioOf.get(l.id) ?? "");
+      return !!stat && stat.risky === 0 && stat.approvedGeneral >= AUTO_APPROVE_MIN_CLEAN;
+    })
+    .map((l) => l.id);
+  await retryOnStaleSocket(() => approvePending(db, autoApproved));
+  const approvedNow = new Set(autoApproved);
+
+  // 同款合併：只在公開商品之間合併
+  const visible = listings.filter((l) => l.reviewStatus === "approved" || approvedNow.has(l.id));
+  const groups = computeGroups(
+    visible.map((l) => ({
+      id: l.id,
+      distributor: l.distributor,
+      contentRating: ratingOf.get(l.id) ?? l.contentRating,
+      fullPrice: l.fullPrice,
+      popularity: scoreOf.get(l.id) ?? 0,
+      isFeatured: l.isFeatured,
+    })),
+    pairs,
+  );
+  const regrouped = visible.flatMap((l) => {
+    const g = groups.get(l.id)!;
+    return g.leadId === l.groupLeadId && g.sellers === l.groupSellers && g.minPrice === l.groupMinPrice
+      ? []
+      : [{ id: l.id, ...g }];
+  });
+  await retryOnStaleSocket(() => setGroups(db, regrouped));
 
   return {
     enriched: changed.length,
@@ -298,6 +358,8 @@ export async function enrichAndMatch(
     priceSnapshots,
     pricesRepaired: prices.repaired,
     pricesHidden: prices.hidden,
+    autoApproved: autoApproved.length,
+    groupedListings: [...groups.values()].filter((g) => g.sellers > 1).length,
   };
 }
 

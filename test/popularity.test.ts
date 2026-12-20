@@ -63,6 +63,7 @@ describe("popular sort uses the stored score", () => {
     await enrichAndMatch(db);
     const page = await queryListingsPage(db, {
       contentRating: "general", q: "", distributor: "", stock: "", series: "", sort: "popular", offset: 0, limit: 24,
+      includeUnavailable: true,
     });
     expect(page.items.map((i) => i.name)).toEqual([
       "手動精選的普通商品",

@@ -36,6 +36,7 @@ export function parseListingsParams(params: Params, contentRating: ContentRating
     stock: Object.hasOwn(STOCK_LABELS, stock) ? (stock as StockStatus) : "",
     series: first(params.series).trim(),
     sort: SORTS.find((s) => s === sort) ?? "popular",
+    includeUnavailable: first(params.all) === "1",
     offset: Number.isFinite(offset) ? Math.min(Math.max(offset, 0), MAX_OFFSET) : 0,
     limit: PAGE_SIZE,
   };
@@ -49,6 +50,7 @@ export function listingsSearchString(query: ListingsQuery): string {
   if (query.stock) params.set("stock", query.stock);
   if (query.series) params.set("series", query.series);
   if (query.sort !== "popular") params.set("sort", query.sort);
+  if (query.includeUnavailable) params.set("all", "1");
   const search = params.toString();
   return search ? `?${search}` : "";
 }

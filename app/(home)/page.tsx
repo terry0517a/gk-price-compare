@@ -10,12 +10,12 @@ import { DISTRIBUTOR_INFO, distributorLabel } from "@/lib/distributors";
 import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
 import ListingsBrowser from "../listings-browser";
 import PriceTag from "../price-tag";
+import { displayName } from "@/lib/display-name";
 import SiteHeader, { PAGE_WIDTH, PAGE_GUTTER } from "../site-header";
 import SiteFooter from "../site-footer";
 
 export const dynamic = "force-dynamic";
 
-const stripPrefix = (name: string) => name.replace(/^(【[^】]*】\s*)+/, "");
 
 function MiniCard({ listing, index }: { listing: ListingSummary; index: number }) {
   return (
@@ -26,7 +26,7 @@ function MiniCard({ listing, index }: { listing: ListingSummary; index: number }
       <div className="relative aspect-square overflow-hidden card-photo">
         {listing.imageUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={listing.imageUrl} alt={listing.name} loading="lazy" className="card-img h-full w-full object-cover" />
+          <img src={listing.imageUrl} alt={displayName(listing.name)} loading="lazy" className="card-img h-full w-full object-cover" />
         ) : (
           <div className="flex h-full w-full items-center justify-center text-xs text-slate-600">無圖片</div>
         )}
@@ -36,9 +36,9 @@ function MiniCard({ listing, index }: { listing: ListingSummary; index: number }
       </div>
       <div className="p-2.5">
         <p className="line-clamp-2 min-h-[2.5em] text-xs leading-snug text-slate-300">
-          {stripPrefix(listing.name)}
+          {displayName(listing.name)}
         </p>
-        <PriceTag listing={listing} size="sm" className="mt-1.5" />
+        <PriceTag listing={listing} size="sm" className="mt-1.5" grouped />
       </div>
     </Link>
   );
@@ -95,11 +95,10 @@ export default async function HomePage({ searchParams }: PageProps) {
       {/* 精簡 hero */}
       <header className="pb-5 pt-7 sm:pt-9">
         <h1 className="text-2xl font-black italic leading-tight text-slate-50 sm:text-3xl">
-          一站掌握 GK 雕像全代理商價格與庫存
+          同一隻公仔，哪一家最便宜？
         </h1>
         <p className="mt-2 text-xs text-slate-500">
-          追蹤 {facets.total.toLocaleString()} 件商品 · {Object.keys(DISTRIBUTOR_INFO).length} 家代理商 ·{" "}
-          最後更新 {lastUpdated}
+          幫你比 {Object.keys(DISTRIBUTOR_INFO).length} 家代理商、{facets.total.toLocaleString()} 件商品的全款價 · {lastUpdated} 更新
         </p>
 
         {/* 作品快速入口 */}
@@ -127,7 +126,7 @@ export default async function HomePage({ searchParams }: PageProps) {
         <>
           {featured.length > 0 && (
             <section className="mb-9">
-              <SectionHead title="精選門面" />
+              <SectionHead title="站長推薦" />
               <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1.5">
                 {featured.map((l, i) => (
                   <MiniCard key={l.id} listing={l} index={i} />
@@ -138,7 +137,7 @@ export default async function HomePage({ searchParams }: PageProps) {
 
           {pairs.length > 0 && (
             <section className="mb-9">
-              <SectionHead title="可比價商品" note="同一件商品，兩家全款價直接比" />
+              <SectionHead title="現省多少" note="同一件商品，兩家的全款價差" />
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {pairs.map((p) => {
                   // 只比全款價（getCachedComparablePairs 已排除全款未知者）
@@ -160,7 +159,7 @@ export default async function HomePage({ searchParams }: PageProps) {
                         )}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="line-clamp-2 text-xs leading-snug text-slate-300">{stripPrefix(cheap.name)}</p>
+                        <p className="line-clamp-2 text-xs leading-snug text-slate-300">{displayName(cheap.name)}</p>
                         <p className="mt-1.5 text-sm">
                           <span className="font-bold text-emerald-400">{distributorLabel(cheap.distributor)} 全款 NT$ {cheapPrice.toLocaleString()}</span>
                         </p>
@@ -177,7 +176,7 @@ export default async function HomePage({ searchParams }: PageProps) {
           )}
 
           <section className="mb-9">
-            <SectionHead title="最新上架" />
+            <SectionHead title="剛上架" />
             <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1.5">
               {newest.map((l, i) => (
                 <MiniCard key={l.id} listing={l} index={i} />

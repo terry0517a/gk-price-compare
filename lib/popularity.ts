@@ -18,7 +18,9 @@ const RENOWNED_MAKERS = [
 const ACCESSORY = /裝飾畫|掛畫|冰箱貼|檯曆|桌曆|海報|展示盒|防塵罩|地台|壓克力|立牌|鑰匙圈|吊飾|徽章|滑鼠墊|卡磚|明信片|貼紙|補款|運費/;
 
 // 店家寫在商品名裡的「已經買不到」
-const UNAVAILABLE = /已結單|結單|售罄|絕版|已截單|截單|代購請聊聊|受鑿|售完/;
+// 資料庫查詢也用同一份（lib/db/client.ts 的「預設不顯示買不到的商品」），所以存成字串
+export const UNAVAILABLE_PATTERN = "結單|售罄|絕版|截單|代購請聊聊|受鑿|售完";
+const UNAVAILABLE = new RegExp(UNAVAILABLE_PATTERN);
 
 export interface PopularityInput {
   name: string;

@@ -7,6 +7,7 @@ import type { ListingFacets, ListingSummary, ListingsQuery, StockStatus } from "
 import { distributorLabel } from "@/lib/distributors";
 import { listingsSearchString } from "@/lib/listings-query";
 import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
+import { displayName } from "@/lib/display-name";
 import PriceTag from "./price-tag";
 
 // 篩選、搜尋、排序都由伺服器處理：換條件＝導到新網址重新渲染第一頁，
@@ -32,8 +33,11 @@ export default function ListingsBrowser({
   // 只會寫進已卸載的舊元件，不會接到新列表後面
 
   const { q, distributor, stock, series, sort } = query;
+  const includeUnavailable = query.includeUnavailable === true;
   const hasFilter = q !== "" || distributor !== "" || stock !== "" || series !== "";
   const stockCounts = new Map(facets.stock);
+  // 指定代理商時列表不合併同款，卡片就照那一家自己的價格顯示
+  const merged = (l: ListingSummary) => distributor === "" && l.groupSellers > 1;
 
   const navigate = (changes: Partial<ListingsQuery>) => {
     const next = { ...query, ...changes, offset: 0 };
@@ -84,8 +88,6 @@ export default function ListingsBrowser({
     }
   };
 
-  // 卡片上已有庫存標籤與代理商資訊，名稱開頭的【現貨秒發】等行銷前綴只是噪音
-  const displayName = (name: string) => name.replace(/^(【[^】]*】\s*)+/, "");
 
   return (
     <>
@@ -150,6 +152,18 @@ export default function ListingsBrowser({
             <option value="newest">最新上架</option>
           </select>
         </div>
+        {/* 指定了庫存狀態時這個開關沒有作用，不顯示 */}
+        {stock === "" && (
+          <label className="flex cursor-pointer select-none items-center gap-1.5 text-xs font-bold text-slate-400">
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-[#e60012]"
+              checked={includeUnavailable}
+              onChange={(e) => navigate({ includeUnavailable: e.target.checked })}
+            />
+            也顯示已售完、已結單的
+          </label>
+        )}
       </section>
 
       {items.length === 0 ? (
@@ -182,7 +196,7 @@ export default function ListingsBrowser({
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={listing.imageUrl}
-                        alt={listing.name}
+                        alt={displayName(listing.name)}
                         loading="lazy"
                         className="card-img h-full w-full object-cover"
                       />
@@ -200,7 +214,7 @@ export default function ListingsBrowser({
 
                   <div className="p-3 sm:p-4">
                     <p className="text-[11px] text-slate-500">
-                      {distributorLabel(listing.distributor)}
+                      {merged(listing) ? `${listing.groupSellers} 家代理商` : distributorLabel(listing.distributor)}
                       {listing.series && <span> · {listing.series}</span>}
                       {listing.variants && (
                         <span className="ml-1.5 rounded border border-sky-400/30 px-1.5 py-px text-[10px] text-sky-400">
@@ -211,7 +225,7 @@ export default function ListingsBrowser({
                     <h2 className="mt-1 line-clamp-2 min-h-[2.6em] text-[13px] leading-snug text-slate-200 sm:text-sm">
                       {displayName(listing.name)}
                     </h2>
-                    <PriceTag listing={listing} size="md" className="mt-2" />
+                    <PriceTag listing={listing} size="md" className="mt-2" grouped={merged(listing)} />
                   </div>
                 </Link>
               </li>

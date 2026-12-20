@@ -525,9 +525,11 @@ describe("queryListingsPage", () => {
     expect(page.total).toBe(1);
     expect(page.items.map((l) => l.name)).toEqual(["悟空 雕像"]);
 
+    // 預設不列已售完的；打開「也顯示已售完」才會出現
     const byQ = await queryListingsPage(db, baseQuery({ q: "悟空", limit: 1 }));
-    expect(byQ.total).toBe(3);
+    expect(byQ.total).toBe(2);
     expect(byQ.items).toHaveLength(1);
+    expect((await queryListingsPage(db, baseQuery({ q: "悟空", includeUnavailable: true }))).total).toBe(3);
   });
 
   it("escapes LIKE wildcards", async () => {

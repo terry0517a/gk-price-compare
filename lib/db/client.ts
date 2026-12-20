@@ -1,4 +1,5 @@
 import type { ContentRating } from "../matching";
+import { UNAVAILABLE_PATTERN } from "../popularity";
 import { PLACEHOLDER_PRICES, type ProductVariant } from "../scrapers/types";
 import { wrapConnection, type Db } from "./driver";
 import { connectPostgres } from "./postgres";
@@ -41,6 +42,9 @@ export interface Listing {
 
 export interface StoredListing extends Listing {
   id: number;
+  // 同款合併（lib/grouping.ts）：這件是代表時，同一件商品共有幾家在賣、其中最低的全款價
+  groupSellers: number;
+  groupMinPrice: number | null;
 }
 
 // 網址寫法：
@@ -150,6 +154,8 @@ const SUMMARY_FIELDS: [string, string][] = [
   ["review_status", "reviewStatus"],
   ["full_price", "fullPrice"],
   ["deposit_price", "depositPrice"],
+  ["group_sellers", "groupSellers"],
+  ["group_min_price", "groupMinPrice"],
 ];
 const LISTING_FIELDS: [string, string][] = [...SUMMARY_FIELDS, ["description", "description"]];
 
@@ -198,6 +204,8 @@ function rowToListing(row: Record<string, unknown>): StoredListing {
         : "approved",
     fullPrice: nullableNumber(row.fullPrice),
     depositPrice: nullableNumber(row.depositPrice),
+    groupSellers: Number(row.groupSellers ?? 1),
+    groupMinPrice: nullableNumber(row.groupMinPrice),
   };
 }
 
@@ -278,6 +286,11 @@ export interface EnrichmentRow {
   hasImage: boolean;
   fullPrice: number | null;
   popularity: number;
+  reviewStatus: ReviewStatus;
+  isFeatured: boolean;
+  groupLeadId: number | null;
+  groupSellers: number;
+  groupMinPrice: number | null;
 }
 
 // 判斷作品／分級、計算同款配對與熱門分數所需的欄位
@@ -285,7 +298,10 @@ export async function getListingsForEnrichment(database: Db): Promise<Enrichment
   const result = await database.execute(
     `SELECT id, distributor, name, series, content_rating AS "contentRating",
             rating_source AS "ratingSource", stock_status AS "stockStatus",
-            (image_url IS NOT NULL) AS "hasImage", full_price AS "fullPrice", popularity
+            (image_url IS NOT NULL) AS "hasImage", full_price AS "fullPrice", popularity,
+            review_status AS "reviewStatus", is_featured AS "isFeatured",
+            group_lead_id AS "groupLeadId", group_sellers AS "groupSellers",
+            group_min_price AS "groupMinPrice"
      FROM listings ORDER BY id`,
   );
   return result.rows.map((row) => ({
@@ -299,7 +315,44 @@ export async function getListingsForEnrichment(database: Db): Promise<Enrichment
     hasImage: row.hasImage === true || row.hasImage === 1 || row.hasImage === "t",
     fullPrice: row.fullPrice === null || row.fullPrice === undefined ? null : Number(row.fullPrice),
     popularity: Number(row.popularity ?? 0),
+    reviewStatus: String(row.reviewStatus) as ReviewStatus,
+    isFeatured: Number(row.isFeatured) === 1 || row.isFeatured === true,
+    groupLeadId: row.groupLeadId === null || row.groupLeadId === undefined ? null : Number(row.groupLeadId),
+    groupSellers: Number(row.groupSellers ?? 1),
+    groupMinPrice: row.groupMinPrice === null || row.groupMinPrice === undefined ? null : Number(row.groupMinPrice),
   }));
+}
+
+// 批次寫入同款合併結果（只送有變動的列）
+export async function setGroups(
+  database: Db,
+  groups: { id: number; leadId: number; sellers: number; minPrice: number | null }[],
+): Promise<void> {
+  const CHUNK = 1000;
+  for (let i = 0; i < groups.length; i += CHUNK) {
+    const chunk = groups.slice(i, i + CHUNK);
+    await database.execute({
+      sql: `UPDATE listings AS l
+            SET group_lead_id = v.lead_id, group_sellers = v.sellers, group_min_price = v.min_price
+            FROM (VALUES ${chunk.map(() => "(?::int, ?::int, ?::int, ?::float8)").join(", ")})
+              AS v(id, lead_id, sellers, min_price)
+            WHERE l.id = v.id`,
+      args: chunk.flatMap((g) => [g.id, g.leadId, g.sellers, g.minPrice]),
+    });
+  }
+}
+
+// 批次放行（工作室信譽自動審核用）：只動還在待審的列，人工已處理過的不碰
+export async function approvePending(database: Db, ids: number[]): Promise<void> {
+  const CHUNK = 1000;
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const chunk = ids.slice(i, i + CHUNK);
+    await database.execute({
+      sql: `UPDATE listings SET review_status = 'approved'
+            WHERE review_status = 'pending' AND id IN (${chunk.map(() => "?").join(", ")})`,
+      args: chunk,
+    });
+  }
 }
 
 // 批次寫入熱門分數（只送有變動的列；一批一句 UPDATE）
@@ -408,7 +461,14 @@ export interface ListingsQuery {
   sort: ListingSort;
   offset: number;
   limit: number;
+  // true＝連已售完、已結單的也列出來（預設不列：訪客買不到）
+  includeUnavailable?: boolean;
 }
+
+// 列表預設只顯示「每組同款的代表」且「還買得到」的商品。
+// 指定代理商時不合併（要看的是那一家自己的商品）；指定庫存狀態時照指定的來
+const LEAD_ONLY = "(group_lead_id IS NULL OR group_lead_id = id)";
+const AVAILABLE_ONLY = `stock_status <> 'sold_out' AND name !~ '${UNAVAILABLE_PATTERN}'`;
 
 // 搜尋字裡的 % _ \ 要當字面比對（例如「1/4 100%」），不能變成萬用字元
 function likeContains(text: string): string {
@@ -442,10 +502,14 @@ export async function queryListingsPage(
   if (query.distributor) {
     where.push("distributor = ?");
     whereArgs.push(query.distributor);
+  } else {
+    where.push(LEAD_ONLY);
   }
   if (query.stock) {
     where.push("stock_status = ?");
     whereArgs.push(query.stock);
+  } else if (!query.includeUnavailable) {
+    where.push(AVAILABLE_ONLY);
   }
   if (query.series) {
     where.push("series = ?");
@@ -491,7 +555,8 @@ export async function getListingFacets(
       { sql: `SELECT COUNT(*) AS n, MAX(scraped_at) AS last FROM listings WHERE ${visible}`, args: [contentRating] },
       { sql: `SELECT distributor AS k, COUNT(*) AS n FROM listings WHERE ${visible} GROUP BY distributor ORDER BY distributor`, args: [contentRating] },
       { sql: `SELECT stock_status AS k, COUNT(*) AS n FROM listings WHERE ${visible} GROUP BY stock_status`, args: [contentRating] },
-      { sql: `SELECT series AS k, COUNT(*) AS n FROM listings WHERE ${visible} AND series IS NOT NULL GROUP BY series ORDER BY n DESC, series`, args: [contentRating] },
+      // 作品件數要跟點進去的預設列表一致：同款只算一次、不算買不到的
+      { sql: `SELECT series AS k, COUNT(*) AS n FROM listings WHERE ${visible} AND series IS NOT NULL AND ${LEAD_ONLY} AND ${AVAILABLE_ONLY} GROUP BY series ORDER BY n DESC, series`, args: [contentRating] },
     ],
   );
   const pairs = <K extends string>(rows: typeof distributors.rows) =>

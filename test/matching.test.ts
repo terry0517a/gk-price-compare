@@ -87,6 +87,10 @@ describe("detectRating", () => {
 
   it("adult keywords win over suggestive ones", () => {
     expect(detectRating("【預購】泳裝 可脫 R18 版本")).toBe("adult");
+    // 分級寫在【】裡也要認得
+    expect(detectRating("【R18預購】GZ 1/6 殺生丸 犬夜叉 (多版本) 261026")).toBe("adult");
+    expect(detectRating("【R18正版授權】BOOM BOX冥王 九頭蟲")).toBe("adult");
+    expect(detectRating("【泳裝預購】某工作室 娜美")).toBe("suggestive");
   });
 
   it("rates normal products as general", () => {

@@ -3,15 +3,14 @@ import { notFound } from "next/navigation";
 import {
   getDb,
   getMatchesForListing,
-  getPriceHistory,
   type StoredListing,
 } from "@/lib/db/client";
-import PriceChart from "./price-chart";
 import { loadPublicListing } from "./listing";
 import { distributorLabel } from "@/lib/distributors";
 import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
 import { RATING_RANK } from "@/lib/matching";
 import { classifyPayment, priceComparison } from "@/lib/pricing";
+import { displayName } from "@/lib/display-name";
 import PriceTag from "../../price-tag";
 import ContentGate from "../../content-gate";
 import SiteHeader from "../../site-header";
@@ -44,18 +43,6 @@ export default async function ItemPage({ params }: PageProps) {
   const db = await getDb();
 
   // 「可能同款」只帶出分級不高於本商品的項目，避免從一般頁繞進性感系/18+ 內容
-  const history = await getPriceHistory(db, numericId);
-  // 走勢圖的「今天」在伺服器端定一次再傳給用戶端元件，兩邊才會畫出同一張圖。
-  // 伺服器元件每個請求只 render 一次，這裡的 Date.now() 就是請求時間，不是不純的重算。
-  // eslint-disable-next-line react-hooks/purity
-  const chartNow = Date.now();
-  const first = history[0];
-  const latest = history[history.length - 1];
-  const changePct =
-    first && latest && first.price > 0
-      ? ((latest.price - first.price) / first.price) * 100
-      : 0;
-
   const matches = (await getMatchesForListing(db, numericId)).filter(
     (m) =>
       m.reviewStatus === "approved" &&
@@ -113,7 +100,7 @@ export default async function ItemPage({ params }: PageProps) {
             </div>
 
             <h1 className="mt-3 text-lg font-semibold leading-snug text-slate-100 sm:text-xl">
-              {listing.name}
+              {displayName(listing.name)}
             </h1>
 
             <PriceTag listing={listing} size="lg" className="mt-4" />
@@ -157,49 +144,8 @@ export default async function ItemPage({ params }: PageProps) {
           </section>
         )}
 
-        <section className="glass mt-6 overflow-hidden rounded-xl">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 px-5 pt-4">
-            <h2 className="text-sm font-medium text-slate-200">價格走勢</h2>
-            {history.length >= 2 ? (
-              <p className="text-xs">
-                {changePct <= -0.5 ? (
-                  <span className="text-emerald-400">▼ 比首次記錄降 {Math.abs(changePct).toFixed(1)}%</span>
-                ) : changePct >= 0.5 ? (
-                  <span className="text-red-400">▲ 比首次記錄漲 {changePct.toFixed(1)}%</span>
-                ) : (
-                  <span className="text-slate-500">－ 與首次記錄持平</span>
-                )}
-              </p>
-            ) : (
-              <p className="text-xs text-slate-500">每日自動記錄中，價格變動會畫在這裡</p>
-            )}
-          </div>
-          <div className="scan-divider mx-5 mt-3" />
-          {history.length > 0 ? (
-            <div className="px-3 py-3 sm:px-5">
-              <PriceChart
-                points={history.map((p) => ({ price: p.price, recordedAt: p.recordedAt }))}
-                now={chartNow}
-              />
-              <details className="mt-1 px-2">
-                <summary className="cursor-pointer select-none text-[11px] text-slate-500 hover:text-slate-400">
-                  歷史紀錄（文字版）
-                </summary>
-                <ul className="mt-2 space-y-1 text-[11px] text-slate-400">
-                  {history.map((p) => (
-                    <li key={p.recordedAt}>
-                      {new Date(p.recordedAt).toLocaleDateString("zh-TW", { timeZone: "Asia/Taipei" })}　NT$ {p.price.toLocaleString()}（{p.stockStatus === "in_stock" ? "現貨" : p.stockStatus === "preorder" ? "預購" : "售完"}）
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            </div>
-          ) : (
-            <p className="px-5 py-4 text-sm text-slate-500">
-              尚無紀錄——價格追蹤自 2026/10/24 啟用，明天起每日自動記錄。
-            </p>
-          )}
-        </section>
+        {/* 價格走勢（price-chart.tsx）2026-12-20 先拿掉：目前只有各店自己的標價紀錄，沒有市場成交價可對照，
+            對訪客沒有參考價值。每日價格仍照常記錄在 price_history，之後要恢復不必重新累積 */}
 
         {listing.description && (
           <details className="glass mt-6 overflow-hidden rounded-xl">
@@ -236,7 +182,7 @@ export default async function ItemPage({ params }: PageProps) {
                       )}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm text-slate-200">{m.name}</p>
+                      <p className="truncate text-sm text-slate-200">{displayName(m.name)}</p>
                       <p className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
                         <span className="text-slate-400">{distributorLabel(m.distributor)}</span>
                         <span className={`${STOCK_STYLES[m.stockStatus]}`}>

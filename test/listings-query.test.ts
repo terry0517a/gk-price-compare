@@ -15,10 +15,12 @@ describe("parseListingsParams", () => {
       stock: "",
       series: "",
       sort: "popular",
+      includeUnavailable: false,
       offset: 0,
       limit: PAGE_SIZE,
     });
     expect(PAGE_SIZE).toBe(24);
+    expect(parseListingsParams({ all: "1" }, "general").includeUnavailable).toBe(true);
   });
 
   it("ignores invalid stock and sort", () => {

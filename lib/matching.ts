@@ -152,7 +152,9 @@ export function detectSeries(name: string): string | null {
 }
 
 export function detectRating(name: string): ContentRating {
-  const normalized = normalizeName(name);
+  // normalizeName 會丟掉【】裡的字（配對用不到），但店家常把分級寫在那裡（【R18預購】），
+  // 所以分級要連原始名稱一起看——2026-12-20 發現約 50 件因此被判成一般
+  const normalized = `${normalizeName(name)} ${name.toLowerCase()}`;
   if (ADULT_KEYWORDS.some((kw) => normalized.includes(kw))) return "adult";
   if (SUGGESTIVE_KEYWORDS.some((kw) => normalized.includes(kw))) return "suggestive";
   return "general";
