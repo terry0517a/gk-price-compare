@@ -38,6 +38,9 @@ import {
 
 function makeListing(overrides: Partial<Listing> = {}): Listing {
   return {
+    // 全款價預設跟著標價（一般現貨商品）；測試要訂金情境時明確覆寫
+    fullPrice: overrides.price ?? 1000,
+    depositPrice: null,
     distributor: "kytoyscollection",
     name: "測試商品",
     price: 1000,
@@ -228,6 +231,43 @@ describe("db client", () => {
     expect(history.map((h) => h.price)).toEqual([1000, 1200]);
   });
 
+  it("round-trips fullPrice and depositPrice", async () => {
+    await upsertListing(db, makeListing({ sourceUrl: "https://example.com/fd", price: 9120, fullPrice: 9120, depositPrice: 4320 }));
+    await upsertListing(db, makeListing({ sourceUrl: "https://example.com/d", price: 500, fullPrice: null, depositPrice: 500 }));
+    const rows = await getAllListings(db);
+    const fd = rows.find((r) => r.sourceUrl.endsWith("/fd"))!;
+    const d = rows.find((r) => r.sourceUrl.endsWith("/d"))!;
+    expect([fd.fullPrice, fd.depositPrice]).toEqual([9120, 4320]);
+    expect([d.fullPrice, d.depositPrice]).toEqual([null, 500]);
+    const summary = await getListingsSummary(db);
+    expect(summary.find((r) => r.sourceUrl.endsWith("/fd"))?.depositPrice).toBe(4320);
+  });
+
+  it("upsert marks the listing's prices as parsed", async () => {
+    await upsertListing(db, makeListing({ sourceUrl: "https://example.com/pp" }));
+    const r = await db.execute("SELECT price_parsed_at FROM listings");
+    expect(r.rows[0].price_parsed_at).toBe("2026-10-08T00:00:00.000Z");
+  });
+
+  it("price snapshots record only full prices, with basis 'full'", async () => {
+    await upsertListing(db, makeListing({ sourceUrl: "https://example.com/s1", price: 9120, fullPrice: 9120, depositPrice: 4320 }));
+    await upsertListing(db, makeListing({ sourceUrl: "https://example.com/s2", price: 500, fullPrice: null, depositPrice: 500 }));
+    await recordPriceSnapshots(db);
+    const rows = await db.execute("SELECT listing_id, price, basis FROM price_history");
+    expect(rows.rows.map((r) => [Number(r.price), r.basis])).toEqual([[9120, "full"]]);
+  });
+
+  it("price history ignores legacy (possibly deposit) snapshots", async () => {
+    await upsertListing(db, makeListing({ sourceUrl: "https://example.com/lg", price: 9120, fullPrice: 9120 }));
+    const [row] = await getAllListings(db);
+    await db.execute({
+      sql: "INSERT INTO price_history (listing_id, price, stock_status, recorded_at, basis) VALUES (?, 4320, 'in_stock', '2026-10-01T00:00:00.000Z', 'legacy')",
+      args: [row.id],
+    });
+    await recordPriceSnapshots(db);
+    expect((await getPriceHistory(db, row.id)).map((h) => h.price)).toEqual([9120]);
+  });
+
   it("new general listings start pending; suggestive/adult auto-approve; re-upsert preserves approval", async () => {
     // 新商品（關鍵字判一般）→ 待審
     await upsertListing(db, makeListing({ sourceUrl: "https://example.com/q1", reviewStatus: "pending" }));
@@ -265,6 +305,21 @@ describe("db client", () => {
     expect(pairs[0].b.id).toBe(b.id);
     expect(pairs[0].a.name).toBe("A 商品");
     expect(pairs[0].b.price).toBe(800);
+  });
+
+  it("getComparablePairs skips pairs where either side has no known full price", async () => {
+    await upsertListing(db, makeListing({ name: "全款已知", price: 9120, fullPrice: 9120, depositPrice: 4320 }));
+    await upsertListing(db, makeListing({ distributor: "toyer", name: "只有訂金", price: 820, fullPrice: null, depositPrice: 820 }));
+    await upsertListing(db, makeListing({ distributor: "gknation", name: "全款已知2", price: 9000, fullPrice: 9000 }));
+    const [a, b, c] = (await getAllListings(db)).sort((x, y) => x.id - y.id);
+    await replaceAllMatches(db, [
+      { listingId: a.id, matchedListingId: b.id, score: 0.9 },
+      { listingId: a.id, matchedListingId: c.id, score: 0.8 },
+    ]);
+
+    const pairs = await getComparablePairs(db);
+    expect(pairs.map((p) => [p.a.id, p.b.id])).toEqual([[a.id, c.id]]);
+    expect(pairs[0].a.fullPrice).toBe(9120);
   });
 
   it("tracks backfill progress per distributor (upsert semantics)", async () => {

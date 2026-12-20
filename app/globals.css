@@ -1,8 +1,42 @@
 @import "tailwindcss";
 
+/* ── 漫畫格風（2026-12 改版）────────────────────────────
+   紙色底＋網點、黑色粗框與硬陰影、單一紅色強調；沒有漸層、發光與進場動畫。
+   各頁仍用 Tailwind 的 slate／sky 等色名，這裡把色階整組換成紙本配色：
+   slate＝墨色（數字越小越深，對應原本深色版的「越小越亮」）、sky＝紅色強調。 */
+
 :root {
-  --background: #0b0e14;
-  --foreground: #e2e8f0;
+  --paper: #f4f1ea;
+  --ink: #111111;
+  --accent: #e60012;
+  --marker: #ffe600;
+  --background: var(--paper);
+  --foreground: var(--ink);
+}
+
+@theme {
+  --color-slate-50: #111111;
+  --color-slate-100: #161616;
+  --color-slate-200: #222222;
+  --color-slate-300: #2e2e2e;
+  --color-slate-400: #4d4d4d;
+  --color-slate-500: #666666;
+  --color-slate-600: #8a8578;
+  --color-slate-700: #c9c4b8;
+  --color-slate-800: #e3ded2;
+  --color-slate-900: #f4f1ea;
+  --color-sky-200: #b0000e;
+  --color-sky-300: #b0000e;
+  --color-sky-400: #e60012;
+  --color-sky-500: #e60012;
+  --color-emerald-300: #0b6b37;
+  --color-emerald-400: #0a7a3d;
+  --color-emerald-500: #0a7a3d;
+  --color-emerald-600: #0b6b37;
+  --color-amber-300: #8a4b00;
+  --color-amber-400: #a85d00;
+  --color-red-400: #c8102e;
+  --color-rose-400: #c8102e;
 }
 
 @theme inline {
@@ -13,73 +47,76 @@
 }
 
 body {
-  background-color: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-geist-sans), "PingFang TC", "Microsoft JhengHei", sans-serif;
+  background-color: var(--paper);
+  /* 網點：漫畫網點紙的質感 */
+  background-image: radial-gradient(rgba(17, 17, 17, 0.09) 1.2px, transparent 1.3px);
+  background-size: 9px 9px;
+  color: var(--ink);
+  font-family: var(--font-geist-sans), "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
 }
 
-/* ── 卡片與面板：實色深灰＋細邊框（沿用 .glass 類名以減少改動）── */
+/* ── 卡片與面板：白底、黑粗框、硬陰影（沿用 .glass 類名以減少改動）── */
 
 .glass {
-  background: #11151f;
-  border: 1px solid rgba(148, 163, 184, 0.12);
+  background: #ffffff;
+  border: 2.5px solid var(--ink);
+  border-radius: 0 !important;
+  box-shadow: 4px 4px 0 var(--ink);
 }
 
 .glass-hover {
   transition:
-    border-color 0.2s ease,
-    transform 0.25s cubic-bezier(0.2, 0.7, 0.2, 1),
-    box-shadow 0.25s ease;
+    transform 0.12s ease,
+    box-shadow 0.12s ease;
 }
 
 .glass-hover:hover {
-  border-color: rgba(56, 189, 248, 0.45);
-  transform: translateY(-4px);
-  box-shadow:
-    0 14px 32px -16px rgba(56, 189, 248, 0.45),
-    0 0 0 1px rgba(56, 189, 248, 0.08);
+  transform: translate(-2px, -2px);
+  box-shadow: 7px 7px 0 var(--accent);
 }
 
 .glass-hover:active {
-  transform: translateY(-1px);
+  transform: translate(1px, 1px);
+  box-shadow: 2px 2px 0 var(--ink);
 }
 
-/* 卡片圖片：滑過時緩慢放大 */
+/* 圖片區：白底、與文字區之間一條黑線 */
+.card-photo {
+  background: #ffffff;
+  border-bottom: 2.5px solid var(--ink);
+}
+
 .card-img {
-  transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+  display: block;
 }
 
-.group:hover .card-img {
-  transform: scale(1.06);
-}
-
-/* 分隔線：低調的細線 */
 .scan-divider {
-  height: 1px;
-  background: rgba(148, 163, 184, 0.12);
+  height: 2px;
+  background: var(--ink);
 }
 
-/* ── 下拉選單（原生 select 的乾淨樣式）───────── */
+/* ── 下拉選單 ───────── */
 
 .select {
   appearance: none;
   -webkit-appearance: none;
-  background-color: #11151f;
-  border: 1px solid rgba(148, 163, 184, 0.16);
-  border-radius: 0.5rem;
-  color: #cbd5e1;
+  background-color: #ffffff;
+  border: 2px solid var(--ink);
+  border-radius: 0;
+  color: var(--ink);
+  font-weight: 600;
   font-size: 1rem; /* 手機 16px 起跳，避免 iOS 聚焦時自動放大頁面 */
   line-height: 1.25rem;
-  padding: 0.55rem 2.1rem 0.55rem 0.75rem;
-  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  padding: 0.5rem 2.1rem 0.5rem 0.75rem;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23111111' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 0.7rem center;
   cursor: pointer;
 }
 
 .select:focus {
-  outline: none;
-  border-color: rgba(56, 189, 248, 0.5);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 @media (min-width: 640px) {
@@ -88,91 +125,22 @@ body {
   }
 }
 
-/* ── 進場：很快的淡入，不彈跳 ─────────────── */
-
-@keyframes fade-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.rise-in {
-  animation: fade-in 0.25s ease-out both;
-}
-
-/* ── 頂部品牌色帶 ──────────────────────────── */
-
-.accent-line {
-  position: fixed;
-  inset: 0 0 auto 0;
-  height: 2px;
-  z-index: 50;
-  background: linear-gradient(90deg, #0ea5e9, #6366f1, #0ea5e9, #6366f1);
-  background-size: 300% 100%;
-  animation: accent-flow 8s linear infinite;
-}
-
-/* 色帶緩慢流動 */
-@keyframes accent-flow {
-  to {
-    background-position: 300% 0;
-  }
-}
-
-/* ── 捲動進場（motion-root.tsx 加上 motion-ready 後才生效）── */
-
-[data-reveal] {
-  transition:
-    opacity 0.55s ease-out,
-    transform 0.55s cubic-bezier(0.2, 0.7, 0.2, 1),
-    border-color 0.2s ease,
-    box-shadow 0.25s ease;
-  transition-delay: calc(var(--i, 0) * 60ms);
-}
-
-.motion-ready [data-reveal]:not(.is-visible) {
-  opacity: 0;
-  transform: translateY(18px);
-}
-
-/* 進場完成後滑過不要再等錯開的延遲 */
-[data-reveal].is-visible:hover {
-  transition-delay: 0s;
-}
-
-/* Hero 文字：載入時由上而下依序浮現 */
-.hero-in > * {
-  animation: fade-in 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-}
-.hero-in > :nth-child(2) {
-  animation-delay: 0.08s;
-}
-.hero-in > :nth-child(3) {
-  animation-delay: 0.16s;
-}
-
-/* 「省 xxx」：輕微發光呼吸，吸引目光但不閃爍 */
-@keyframes save-glow {
-  50% {
-    text-shadow: 0 0 10px rgba(52, 211, 153, 0.55);
-  }
-}
-.save-badge {
-  animation: save-glow 2.8s ease-in-out infinite;
-}
-
-/* ── 頂欄：捲離頂端後變成霧面固定列（桌機；手機頂欄兩行，固定會吃掉太多畫面）── */
+/* ── 頂欄：黑底、紅色底線；內部文字改用亮色 ── */
 
 .site-header {
-  transition:
-    background-color 0.25s ease,
-    box-shadow 0.25s ease,
-    padding 0.25s ease;
+  background: var(--ink);
+  border-bottom: 4px solid var(--accent);
+  --color-slate-100: #ffffff;
+  --color-slate-200: #ffffff;
+  --color-slate-400: #d6d6d6;
+  --color-slate-500: #8a8a8a;
+  --color-amber-300: #ffe600;
+  --color-amber-400: #ffe600;
+}
+
+.site-header .glass {
+  box-shadow: none;
+  border-color: #ffffff;
 }
 
 @media (min-width: 640px) {
@@ -181,122 +149,168 @@ body {
     top: 0;
     z-index: 40;
   }
-  [data-scrolled] .site-header {
-    padding-top: 0.5rem;
-    padding-bottom: 0.5rem;
-    background-color: rgba(11, 14, 20, 0.78);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    box-shadow: 0 1px 0 rgba(148, 163, 184, 0.12);
-  }
 }
 
-/* ── 小型大寫標籤（區塊眉標）─────────────────── */
-
-.overline-label {
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 10px;
-  letter-spacing: 0.28em;
-  text-transform: uppercase;
-  color: #38bdf8;
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 1.5rem;
+  font-weight: 900;
+  font-style: italic;
+  line-height: 1;
+  color: #ffffff;
+  transform: skewX(-6deg);
+  white-space: nowrap;
 }
 
-/* ── Hero 背景：GK 雕像圖＋點陣＋光暈 ─────────── */
-
-.dot-grid {
-  position: absolute;
-  inset: 0;
-  background-image: radial-gradient(rgba(148, 163, 184, 0.16) 1px, transparent 1px);
-  background-size: 22px 22px;
-  animation: grid-pan 6s linear infinite;
-  mask-image: linear-gradient(to bottom, black 0%, transparent 85%);
-  -webkit-mask-image: linear-gradient(to bottom, black 0%, transparent 85%);
+.logo b {
+  background: var(--accent);
+  padding: 0.15rem 0.45rem;
 }
 
-.hero-glow {
-  position: absolute;
-  width: 640px;
-  height: 420px;
-  right: -120px;
-  top: -140px;
-  background: radial-gradient(ellipse closest-side, rgba(14, 165, 233, 0.14), transparent);
-  animation: glow-breathe 9s ease-in-out infinite;
+/* ── 標籤（作品入口、篩選條件）：平行四邊形的貼紙 ── */
+
+.chip {
+  display: inline-block;
+  flex-shrink: 0;
+  white-space: nowrap;
+  background: #ffffff;
+  border: 2px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  padding: 0.25rem 0.8rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--ink);
+  transform: skewX(-8deg);
+  transition: transform 0.12s ease;
 }
 
-@keyframes glow-breathe {
-  50% {
-    opacity: 0.55;
-    transform: translate(-40px, 20px) scale(1.08);
-  }
+.chip:hover {
+  transform: skewX(-8deg) translate(-1px, -1px);
 }
 
-/* 點陣網格緩慢平移，像雷達掃描背景 */
-@keyframes grid-pan {
-  to {
-    background-position: 22px 22px;
-  }
+.chip-active {
+  background: var(--accent);
+  color: #ffffff;
 }
 
-/* 背景雕像：極慢的漂浮 */
-@keyframes figure-float {
-  50% {
-    transform: translateY(-14px) scale(1.03);
-  }
+.chip-count {
+  font-weight: 500;
+  opacity: 0.6;
 }
 
-.backdrop-figure {
-  position: absolute;
-  aspect-ratio: 1;
-  object-fit: cover;
-  filter: saturate(0.75) brightness(0.85) contrast(1.02);
-  animation: figure-float 12s ease-in-out infinite;
-  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, black 42%, transparent 73%);
-  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, black 42%, transparent 73%);
+/* ── 區塊標題：粗斜體＋黃色螢光筆 ── */
+
+.section-title {
+  font-size: 1.6rem;
+  font-weight: 900;
+  font-style: italic;
+  line-height: 1.2;
+  color: var(--ink);
 }
 
-.backdrop-figure-1 {
-  width: 420px;
-  right: -20px;
-  top: -30px;
-  opacity: 0.4;
-  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, black 50%, transparent 78%);
-  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, black 50%, transparent 78%);
+.section-title span {
+  background: linear-gradient(transparent 55%, var(--marker) 55%);
+  padding: 0 0.3rem;
 }
 
-.backdrop-figure-2 {
-  animation-duration: 15s;
-  animation-delay: -5s;
-  width: 300px;
-  right: 24%;
-  top: 40px;
-  opacity: 0.16;
+/* ── 價格：紅色粗斜體 ── */
+
+.price-main {
+  color: var(--accent);
+  font-weight: 900;
+  font-style: italic;
+  font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 640px) {
-  .backdrop-figure-2 {
-    display: none;
-  }
-  .backdrop-figure-1 {
-    width: 260px;
-    right: -70px;
-    top: -20px;
-    opacity: 0.26;
-  }
-  .hero-glow {
-    width: 360px;
-    height: 260px;
-    right: -100px;
-    top: -80px;
-  }
+/* ── 狀態貼紙（現貨／預購／售完）── */
+
+.badge {
+  display: inline-block;
+  border: 2px solid var(--ink);
+  padding: 0.05rem 0.45rem;
+  font-size: 0.6875rem;
+  font-weight: 900;
+  line-height: 1.5;
+  white-space: nowrap;
 }
 
-/* ── 統計卡 ───────────────────────────────── */
+.badge-tilt {
+  transform: rotate(-4deg);
+}
+
+.badge-in_stock {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.badge-preorder {
+  background: var(--marker);
+  color: var(--ink);
+}
+
+.badge-sold_out {
+  background: var(--ink);
+  color: #ffffff;
+}
+
+/* ── 主要按鈕 ── */
+
+.btn-primary {
+  background: var(--accent);
+  color: #ffffff;
+  border: 2.5px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+  font-weight: 900;
+  transition:
+    transform 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+.btn-primary:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 6px 6px 0 var(--ink);
+}
+
+/* ── 列表底部的「看更多」：整條黑色橫幅，跟商品卡片區分開 ── */
+
+.btn-more {
+  display: block;
+  width: 100%;
+  max-width: 28rem;
+  margin: 0 auto;
+  background: var(--ink);
+  color: #ffffff;
+  border: 2.5px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--accent);
+  padding: 0.8rem 1rem;
+  font-size: 1rem;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  transition:
+    transform 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+.btn-more:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 6px 6px 0 var(--accent);
+}
+
+.btn-more:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* ── 統計卡 ── */
 
 .stat-card {
-  background: rgba(17, 21, 31, 0.85);
-  border: 1px solid rgba(148, 163, 184, 0.12);
-  border-left: 2px solid rgba(56, 189, 248, 0.55);
-  border-radius: 0.6rem;
+  background: #ffffff;
+  border: 2px solid var(--ink);
+  border-left: 6px solid var(--accent);
   padding: 0.8rem 1rem;
 }
 
@@ -304,23 +318,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* 即時狀態點 */
-@keyframes pulse-dot {
-  50% {
-    opacity: 0.35;
-  }
-}
-
-.live-dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #34d399;
-  animation: pulse-dot 2.2s ease-in-out infinite;
-}
-
-/* ── 載入骨架 ──────────────────────────────── */
+/* ── 載入骨架 ── */
 
 @keyframes shimmer {
   50% {
@@ -329,8 +327,7 @@ body {
 }
 
 .skeleton {
-  border-radius: 0.75rem;
-  background: rgba(148, 163, 184, 0.08);
+  background: rgba(17, 17, 17, 0.08);
   animation: shimmer 1.6s ease-in-out infinite;
 }
 
@@ -342,31 +339,16 @@ body {
   display: none;
 }
 
-/* 系統設定「減少動態效果」：關掉所有動畫與進場，內容直接顯示 */
 @media (prefers-reduced-motion: reduce) {
-  .rise-in,
-  .skeleton,
-  .live-dot,
-  .accent-line,
-  .hero-in > *,
-  .save-badge,
-  .hero-glow,
-  .dot-grid,
-  .backdrop-figure {
+  .skeleton {
     animation: none !important;
   }
   .glass-hover,
-  .card-img,
-  .site-header,
-  [data-reveal] {
+  .chip,
+  .btn-primary {
     transition: none !important;
   }
-  .motion-ready [data-reveal]:not(.is-visible) {
-    opacity: 1;
-    transform: none;
-  }
-  .glass-hover:hover,
-  .group:hover .card-img {
+  .glass-hover:hover {
     transform: none;
   }
 }

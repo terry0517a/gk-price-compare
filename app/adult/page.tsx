@@ -9,7 +9,7 @@ import SiteHeader, { PAGE_WIDTH, PAGE_GUTTER } from "../site-header";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "成人專區（18+）｜GK Price Radar",
+  title: "成人專區（18+）｜GK 比價",
   // 18+ 內容不給搜尋引擎收錄
   robots: { index: false, follow: false },
 };

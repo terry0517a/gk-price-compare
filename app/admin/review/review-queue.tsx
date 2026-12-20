@@ -19,7 +19,7 @@ export interface StudioGroup {
 }
 
 const ACTIONS: [string, string, string][] = [
-  ["approve", "✓ 上架", "bg-sky-500 text-white hover:bg-sky-400"],
+  ["approve", "✓ 上架", "btn-primary"],
   ["feature", "★ 上架＋精選", "bg-emerald-600/80 text-white hover:bg-emerald-500"],
   ["suggestive", "→ 性感系", "glass glass-hover text-slate-300"],
   ["adult", "→ 18+", "glass glass-hover text-slate-300"],
@@ -63,7 +63,7 @@ export default function ReviewQueue({ groups }: { groups: StudioGroup[] }) {
         <button
           type="button"
           onClick={() => router.refresh()}
-          className="mt-4 rounded-lg bg-sky-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-sky-400"
+          className="mt-4 btn-primary px-5 py-2.5 text-sm font-medium text-white"
         >
           載入下一批
         </button>
@@ -92,7 +92,7 @@ export default function ReviewQueue({ groups }: { groups: StudioGroup[] }) {
                     type="button"
                     disabled={busy === groupKey}
                     onClick={() => act({ studio: group.studio! }, "approve")}
-                    className="rounded-lg bg-sky-500/90 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-400 disabled:opacity-40"
+                    className="btn-primary px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40"
                   >
                     {busy === groupKey ? "處理中…" : `整組上架（${group.pendingInStudio}）`}
                   </button>
@@ -111,7 +111,7 @@ export default function ReviewQueue({ groups }: { groups: StudioGroup[] }) {
             <div className="grid gap-3 sm:grid-cols-3">
               {items.map((item) => (
                 <div key={item.id} className="glass overflow-hidden rounded-xl">
-                  <div className="relative aspect-square bg-[#0d1119]">
+                  <div className="relative aspect-square card-photo">
                     {item.imageUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img

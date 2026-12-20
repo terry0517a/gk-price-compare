@@ -63,7 +63,15 @@ describe("SCC 玩具屋 scctoys（Shopline）", () => {
     expect(p.price).toBe(7080);
     expect(p.stockStatus).toBe("preorder");
     expect(p.imageUrl).toMatch(/^https:\/\/img\.shoplineapp\.com\//);
-    expect(p.variants).toBeNull();
+  });
+
+  it("商品頁：內嵌 variations 取出訂金與全款版本", () => {
+    expect(parseScc(fx("scctoys-product.html")).variants).toEqual([
+      { label: "先行優惠價, 全款（未含國際運費）", price: 7080 },
+      { label: "先行優惠價, 訂金（未含國際運費）", price: 2830 },
+      { label: "原價, 全款（未含國際運費）", price: 7590 },
+      { label: "原價, 訂金（未含國際運費）", price: 3040 },
+    ]);
   });
 
   it("sitemap：只取商品頁，依 lastmod 新→舊", () => {
@@ -104,6 +112,25 @@ describe("吉Toys jigk（bvshop）", () => {
     expect(p.imageUrl).toMatch(/^https:\/\/image\.bvshop\.tw\//);
     // 描述來自 og:description（JSON-LD 的 description 是 null）
     expect(p.description).toContain("寶可夢研究所");
+  });
+
+  it("商品頁：Nuxt payload 的 specs 取出各版本實際售價（buy_price）", () => {
+    expect(parseJigk(fx("jigk-product.html")).variants).toEqual([
+      { label: "X噴", price: 8000 },
+      { label: "Y噴", price: 8000 },
+      { label: "XY噴一套", price: 14500 },
+    ]);
+  });
+
+  it("商品頁沒有版本時，從說明文字讀出產品價格與定金", () => {
+    const html = `<html><head>
+      <meta property="og:description" content="限量：不限量產品價格：9200元產品定金：2000元(以上不含國際運費)">
+      <script type="application/ld+json">{"@type":"Product","name":"【預購】鬼刀 海琴煙","offers":{"price":"2000","availability":"InStock"}}</script>
+      </head></html>`;
+    expect(parseJigk(html).variants).toEqual([
+      { label: "全款", price: 9200 },
+      { label: "訂金", price: 2000 },
+    ]);
   });
 
   it("sitemap：取 /item/ 網址", () => {

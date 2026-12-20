@@ -26,7 +26,7 @@ export function replyToFor(contact: string | null): string | null {
 }
 
 export function notifyTo(): string {
-  return process.env.NOTIFY_EMAIL?.trim() || "gkcollectorwork@gmail.com";
+  return process.env.NOTIFY_EMAIL?.trim() || "tslw.team@gmail.com";
 }
 
 export type EmailProvider = "brevo" | "resend" | "gmail" | "none";

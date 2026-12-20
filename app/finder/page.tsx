@@ -6,7 +6,7 @@ import SiteFooter from "../site-footer";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "用圖片找公仔｜GK Price Radar" };
+export const metadata = { title: "用圖片找公仔｜GK 比價" };
 
 // 引導式尋找：不知道商品名稱 → 先選作品 → 回首頁看該作品全部商品圖
 export default async function FinderPage() {
@@ -17,10 +17,9 @@ export default async function FinderPage() {
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto max-w-5xl px-4 pb-12 sm:px-6">
+      <main className="mx-auto max-w-[1700px] px-4 pb-12 sm:px-6 lg:px-10">
         <header className="pb-6 pt-10">
-          <p className="overline-label">Finder</p>
-          <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-50">
+          <h1 className="mt-2 section-title">
             不知道名字？用圖片找
           </h1>
           <p className="mt-2 max-w-lg text-sm leading-relaxed text-slate-400">
@@ -33,14 +32,14 @@ export default async function FinderPage() {
           </p>
         </header>
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">
           {seriesCards.map(({ name, count, image }) => (
             <Link
               key={name}
               href={`/?series=${encodeURIComponent(name)}`}
               className="glass glass-hover group overflow-hidden rounded-xl"
             >
-              <div className="relative aspect-[4/3] overflow-hidden bg-[#0d1119]">
+              <div className="relative aspect-[4/3] overflow-hidden card-photo">
                 {image ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
@@ -54,9 +53,9 @@ export default async function FinderPage() {
                     {name}
                   </div>
                 )}
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-3 pb-2 pt-8">
-                  <p className="text-sm font-semibold text-white">{name}</p>
-                  <p className="text-[11px] text-slate-300">{count} 件商品</p>
+                <div className="absolute inset-x-0 bottom-0 border-t-[2.5px] border-[#111] bg-white px-3 py-1.5">
+                  <p className="text-sm font-black text-slate-50">{name}</p>
+                  <p className="text-[11px] text-slate-500">{count} 件商品</p>
                 </div>
               </div>
             </Link>

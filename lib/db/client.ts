@@ -1,4 +1,4 @@
-import { seriesRankSql, type ContentRating } from "../matching";
+import type { ContentRating } from "../matching";
 import { PLACEHOLDER_PRICES, type ProductVariant } from "../scrapers/types";
 import { wrapConnection, type Db } from "./driver";
 import { connectPostgres } from "./postgres";
@@ -33,6 +33,10 @@ export interface Listing {
   // hidden＝店家沒有標真實售價（佔位價 99999 等），不公開、也不進審核佇列；
   // 之後重抓到真實價格會自動回到 pending
   reviewStatus: ReviewStatus;
+  // 全款價（比價只用這個）；只標訂金、全款未知時為 null，不進入任何比價（2026-11-06 使用者指示）
+  fullPrice: number | null;
+  // 訂金價（僅供顯示，永不參與比較）
+  depositPrice: number | null;
 }
 
 export interface StoredListing extends Listing {
@@ -144,6 +148,8 @@ const SUMMARY_FIELDS: [string, string][] = [
   ["is_featured", "isFeatured"],
   ["variants_json", "variantsJson"],
   ["review_status", "reviewStatus"],
+  ["full_price", "fullPrice"],
+  ["deposit_price", "depositPrice"],
 ];
 const LISTING_FIELDS: [string, string][] = [...SUMMARY_FIELDS, ["description", "description"]];
 
@@ -190,13 +196,19 @@ function rowToListing(row: Record<string, unknown>): StoredListing {
       row.reviewStatus === "pending" || row.reviewStatus === "hidden"
         ? row.reviewStatus
         : "approved",
+    fullPrice: nullableNumber(row.fullPrice),
+    depositPrice: nullableNumber(row.depositPrice),
   };
+}
+
+function nullableNumber(value: unknown): number | null {
+  return value === null || value === undefined ? null : Number(value);
 }
 
 export async function upsertListing(database: Db, listing: Listing): Promise<void> {
   await database.execute({
-    sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at, series, content_rating, rating_source, description, is_featured, variants_json, review_status)
-          VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt, :series, :contentRating, :ratingSource, :description, :isFeatured, :variantsJson, :reviewStatus)
+    sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at, series, content_rating, rating_source, description, is_featured, variants_json, review_status, full_price, deposit_price, price_parsed_at)
+          VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt, :series, :contentRating, :ratingSource, :description, :isFeatured, :variantsJson, :reviewStatus, :fullPrice, :depositPrice, :scrapedAt)
           ON CONFLICT(distributor, source_url) DO UPDATE SET
             name = excluded.name,
             price = excluded.price,
@@ -207,6 +219,9 @@ export async function upsertListing(database: Db, listing: Listing): Promise<voi
             series = excluded.series,
             description = excluded.description,
             variants_json = excluded.variants_json,
+            full_price = excluded.full_price,
+            deposit_price = excluded.deposit_price,
+            price_parsed_at = excluded.price_parsed_at,
             content_rating = CASE WHEN listings.rating_source = 'manual'
                                   THEN listings.content_rating
                                   ELSE excluded.content_rating END,
@@ -234,6 +249,8 @@ export async function upsertListing(database: Db, listing: Listing): Promise<voi
       isFeatured: listing.isFeatured ? 1 : 0,
       variantsJson: listing.variants ? JSON.stringify(listing.variants) : null,
       reviewStatus: listing.reviewStatus,
+      fullPrice: listing.fullPrice,
+      depositPrice: listing.depositPrice,
     },
   });
 }
@@ -257,13 +274,18 @@ export interface EnrichmentRow {
   series: string | null;
   contentRating: ContentRating;
   ratingSource: "auto" | "manual";
+  stockStatus: StockStatus;
+  hasImage: boolean;
+  fullPrice: number | null;
+  popularity: number;
 }
 
-// 判斷作品／分級、計算同款配對所需的欄位
+// 判斷作品／分級、計算同款配對與熱門分數所需的欄位
 export async function getListingsForEnrichment(database: Db): Promise<EnrichmentRow[]> {
   const result = await database.execute(
     `SELECT id, distributor, name, series, content_rating AS "contentRating",
-            rating_source AS "ratingSource"
+            rating_source AS "ratingSource", stock_status AS "stockStatus",
+            (image_url IS NOT NULL) AS "hasImage", full_price AS "fullPrice", popularity
      FROM listings ORDER BY id`,
   );
   return result.rows.map((row) => ({
@@ -273,7 +295,28 @@ export async function getListingsForEnrichment(database: Db): Promise<Enrichment
     series: row.series === null || row.series === undefined ? null : String(row.series),
     contentRating: (row.contentRating as ContentRating) ?? "general",
     ratingSource: row.ratingSource === "manual" ? "manual" : "auto",
+    stockStatus: String(row.stockStatus) as StockStatus,
+    hasImage: row.hasImage === true || row.hasImage === 1 || row.hasImage === "t",
+    fullPrice: row.fullPrice === null || row.fullPrice === undefined ? null : Number(row.fullPrice),
+    popularity: Number(row.popularity ?? 0),
   }));
+}
+
+// 批次寫入熱門分數（只送有變動的列；一批一句 UPDATE）
+export async function setPopularity(
+  database: Db,
+  scores: { id: number; popularity: number }[],
+): Promise<void> {
+  const CHUNK = 1000;
+  for (let i = 0; i < scores.length; i += CHUNK) {
+    const chunk = scores.slice(i, i + CHUNK);
+    await database.execute({
+      sql: `UPDATE listings AS l SET popularity = v.popularity
+            FROM (VALUES ${chunk.map(() => "(?::int, ?::int)").join(", ")}) AS v(id, popularity)
+            WHERE l.id = v.id`,
+      args: chunk.flatMap((s) => [s.id, s.popularity]),
+    });
+  }
 }
 
 // 可能需要修正價格的商品：主價格是佔位價，或版本清單裡夾著佔位價。
@@ -348,10 +391,10 @@ function rowToSummary(raw: unknown): ListingSummary {
   return summary;
 }
 
-// 「熱門優先」＝精選置頂 → 熱門作品 → 高價；最後補 id 讓同分商品順序固定，翻頁才不會重複或漏掉
+// 「熱門優先」＝精選置頂 → 熱門分數（lib/popularity.ts，每天重算）；
+// 最後補 id 讓同分商品順序固定，翻頁才不會重複或漏掉
 function popularOrder(): { sql: string; args: string[] } {
-  const rank = seriesRankSql();
-  return { sql: `is_featured DESC, ${rank.sql} ASC, price DESC, id DESC`, args: rank.args };
+  return { sql: "is_featured DESC, popularity DESC, id DESC", args: [] };
 }
 
 export type ListingSort = "popular" | "newest";
@@ -681,10 +724,13 @@ export async function setPriceAndVariants(
   id: number,
   price: number,
   variants: ProductVariant[] | null,
+  fullPrice: number | null,
+  depositPrice: number | null,
 ): Promise<void> {
   await database.execute({
-    sql: "UPDATE listings SET price = :price, variants_json = :variantsJson WHERE id = :id",
-    args: { id, price, variantsJson: variants ? JSON.stringify(variants) : null },
+    sql: `UPDATE listings SET price = :price, variants_json = :variantsJson,
+            full_price = :fullPrice, deposit_price = :depositPrice WHERE id = :id`,
+    args: { id, price, variantsJson: variants ? JSON.stringify(variants) : null, fullPrice, depositPrice },
   });
 }
 
@@ -859,6 +905,8 @@ export async function getComparablePairs(
      WHERE m.listing_id < m.matched_listing_id
        AND a.review_status = 'approved' AND b.review_status = 'approved'
        AND a.content_rating = 'general' AND b.content_rating = 'general'
+       -- 只比全款：任一邊只有訂金（全款未知）就不列入可比價
+       AND a.full_price IS NOT NULL AND b.full_price IS NOT NULL
      ORDER BY m.score DESC
      LIMIT ${Math.max(1, Math.floor(limit))}`,
   );
@@ -883,19 +931,22 @@ export interface PriceSnapshot {
   recordedAt: string;
 }
 
+// 只記全款價（basis='full'）：全款未知的商品不記，舊的 legacy 快照不參與「是否變動」的比較
 export async function recordPriceSnapshots(database: Db): Promise<number> {
   const result = await database.execute({
-    sql: `INSERT INTO price_history (listing_id, price, stock_status, recorded_at)
-          SELECT l.id, l.price, l.stock_status, :now
+    sql: `INSERT INTO price_history (listing_id, price, stock_status, recorded_at, basis)
+          SELECT l.id, l.full_price, l.stock_status, :now, 'full'
           FROM listings l
           LEFT JOIN (
             SELECT h1.listing_id, h1.price, h1.stock_status
             FROM price_history h1
-            WHERE h1.id = (SELECT MAX(h2.id) FROM price_history h2 WHERE h2.listing_id = h1.listing_id)
+            WHERE h1.id = (SELECT MAX(h2.id) FROM price_history h2
+                           WHERE h2.listing_id = h1.listing_id AND h2.basis = 'full')
           ) last ON last.listing_id = l.id
           WHERE l.review_status != 'hidden'
+            AND l.full_price IS NOT NULL
             AND (last.listing_id IS NULL
-                 OR last.price != l.price
+                 OR last.price != l.full_price
                  OR last.stock_status != l.stock_status)`,
     args: { now: new Date().toISOString() },
   });
@@ -908,7 +959,7 @@ export async function getPriceHistory(
 ): Promise<PriceSnapshot[]> {
   const result = await database.execute({
     sql: `SELECT price, stock_status AS "stockStatus", recorded_at AS "recordedAt"
-          FROM price_history WHERE listing_id = :listingId ORDER BY id`,
+          FROM price_history WHERE listing_id = :listingId AND basis = 'full' ORDER BY id`,
     args: { listingId },
   });
   return result.rows.map((row) => ({

@@ -11,11 +11,21 @@ import { loadPublicListing } from "./listing";
 import { distributorLabel } from "@/lib/distributors";
 import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
 import { RATING_RANK } from "@/lib/matching";
+import { classifyPayment, priceComparison } from "@/lib/pricing";
+import PriceTag from "../../price-tag";
 import ContentGate from "../../content-gate";
 import SiteHeader from "../../site-header";
 import SiteFooter from "../../site-footer";
 
 export const dynamic = "force-dynamic";
+
+const PAYMENT_TAGS: Record<string, string | undefined> = { deposit: "訂金", full: "全款", balance: "尾款" };
+
+// 版本名稱沒直接寫「訂金／全款／尾款」時（例：「預購總價」「定金-須補尾款」）才加標籤，避免「全款 全款(補運費)」重複
+function paymentTag(label: string): string | undefined {
+  const tag = PAYMENT_TAGS[classifyPayment(label)];
+  return tag && !label.includes(tag) ? tag : undefined;
+}
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleString("zh-TW", { timeZone: "Asia/Taipei", dateStyle: "short", timeStyle: "short" });
@@ -51,7 +61,9 @@ export default async function ItemPage({ params }: PageProps) {
       m.reviewStatus === "approved" &&
       RATING_RANK[m.contentRating] <= RATING_RANK[listing.contentRating],
   );
-  const lowestPrice = Math.min(listing.price, ...matches.map((m) => m.price));
+  // 只比全款：只標訂金（全款未知）的同款不列入，本商品全款未知時也不標「最低價」
+  const { comparable, lowest } = priceComparison(listing, matches);
+  const depositOnlyMatches = matches.length - comparable.length;
 
   const backHref =
     listing.contentRating === "adult"
@@ -63,13 +75,13 @@ export default async function ItemPage({ params }: PageProps) {
   const page = (
     <>
       <SiteHeader />
-      <main className="mx-auto max-w-5xl px-4 pb-12 sm:px-6">
+      <main className="mx-auto max-w-7xl px-4 pb-12 sm:px-6 lg:px-10">
         <Link href={backHref} className="mt-6 inline-block text-xs text-sky-400 hover:text-sky-300">
           ← 返回列表
         </Link>
 
         <section className="glass mt-4 grid gap-6 rounded-xl p-5 sm:grid-cols-2 sm:p-6">
-          <div className="relative aspect-square overflow-hidden rounded-lg bg-[#0d1119]">
+          <div className="relative aspect-square overflow-hidden rounded-lg card-photo">
             {listing.imageUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={listing.imageUrl} alt={listing.name} className="h-full w-full object-cover" />
@@ -85,7 +97,7 @@ export default async function ItemPage({ params }: PageProps) {
               <span className="rounded border border-slate-600/50 px-2 py-0.5 text-[11px] text-slate-300">
                 {distributorLabel(listing.distributor)}
               </span>
-              <span className={`rounded border px-2 py-0.5 text-[11px] ${STOCK_STYLES[listing.stockStatus]}`}>
+              <span className={`${STOCK_STYLES[listing.stockStatus]}`}>
                 {STOCK_LABELS[listing.stockStatus]}
               </span>
               {listing.series && (
@@ -104,20 +116,14 @@ export default async function ItemPage({ params }: PageProps) {
               {listing.name}
             </h1>
 
-            <p className="mt-4 text-3xl font-bold text-slate-50">
-              <span className="text-sm font-normal text-slate-500">NT$ </span>
-              {listing.price.toLocaleString()}
-              {listing.variants && (
-                <span className="text-sm font-normal text-slate-500"> 起</span>
-              )}
-            </p>
+            <PriceTag listing={listing} size="lg" className="mt-4" />
             <p className="mt-1 text-[11px] text-slate-600">更新於 {formatTime(listing.scrapedAt)}</p>
 
             <a
               href={listing.sourceUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-6 inline-block w-full rounded-lg bg-sky-500 px-6 py-3 text-center text-sm font-medium text-white transition hover:bg-sky-400 sm:w-auto"
+              className="mt-6 inline-block w-full btn-primary px-6 py-3 text-center text-sm font-medium text-white transition sm:w-auto"
             >
               前往 {distributorLabel(listing.distributor)} 購買 ↗
             </a>
@@ -134,7 +140,14 @@ export default async function ItemPage({ params }: PageProps) {
                   key={`${v.label}-${v.price}`}
                   className="flex items-baseline justify-between gap-4 border-b border-slate-400/10 py-2.5 last:border-0"
                 >
-                  <span className="text-sm text-slate-400">{v.label}</span>
+                  <span className="text-sm text-slate-400">
+                    {paymentTag(v.label) && (
+                      <span className="mr-2 rounded border border-slate-500/40 px-1.5 py-px text-[10px] text-slate-300">
+                        {paymentTag(v.label)}
+                      </span>
+                    )}
+                    {v.label}
+                  </span>
                   <span className="shrink-0 text-sm font-semibold text-slate-100">
                     NT$ {v.price.toLocaleString()}
                   </span>
@@ -204,19 +217,19 @@ export default async function ItemPage({ params }: PageProps) {
           <h2 className="text-sm font-medium text-slate-300">其他代理商的可能同款</h2>
           <div className="scan-divider mt-2 mb-5" />
 
-          {matches.length === 0 ? (
+          {comparable.length === 0 ? (
             <p className="text-sm text-slate-500">
               其他代理商暫無同款（配對為自動比對，可能有遺漏）。
             </p>
           ) : (
             <ul className="space-y-2.5">
-              {matches.map((m: StoredListing & { score: number }) => (
+              {comparable.map((m: StoredListing & { score: number; fullPrice: number }) => (
                 <li key={m.id}>
                   <Link
                     href={`/item/${m.id}`}
                     className="glass glass-hover flex items-center gap-4 rounded-lg p-3"
                   >
-                    <div className="h-16 w-16 shrink-0 overflow-hidden rounded bg-[#0d1119]">
+                    <div className="h-16 w-16 shrink-0 overflow-hidden rounded card-photo">
                       {m.imageUrl && (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={m.imageUrl} alt={m.name} className="h-full w-full object-cover" />
@@ -226,16 +239,16 @@ export default async function ItemPage({ params }: PageProps) {
                       <p className="truncate text-sm text-slate-200">{m.name}</p>
                       <p className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
                         <span className="text-slate-400">{distributorLabel(m.distributor)}</span>
-                        <span className={`rounded border px-1.5 py-0.5 ${STOCK_STYLES[m.stockStatus]}`}>
+                        <span className={`${STOCK_STYLES[m.stockStatus]}`}>
                           {STOCK_LABELS[m.stockStatus]}
                         </span>
                       </p>
                     </div>
                     <div className="shrink-0 text-right">
                       <p className="text-base font-semibold text-slate-100">
-                        NT$ {m.price.toLocaleString()}
+                        NT$ {m.fullPrice.toLocaleString()}
                       </p>
-                      {m.price === lowestPrice && m.price < listing.price && (
+                      {lowest !== null && m.fullPrice === lowest && m.fullPrice < (listing.fullPrice ?? 0) && (
                         <p className="text-[11px] text-emerald-400">最低價</p>
                       )}
                     </div>
@@ -244,8 +257,13 @@ export default async function ItemPage({ params }: PageProps) {
               ))}
             </ul>
           )}
+          {depositOnlyMatches > 0 && (
+            <p className="mt-3 text-[11px] text-slate-500">
+              另有 {depositOnlyMatches} 件同款沒有可比較的全款價（只標訂金或尚未確認），未列出。
+            </p>
+          )}
           <p className="mt-4 text-[11px] leading-relaxed text-slate-600">
-            「可能同款」由程式比對商品名稱自動產生，僅供參考，下單前請以代理商頁面為準。
+            價格一律以全款比較，訂金不列入比價。「可能同款」由程式比對商品名稱自動產生，僅供參考，下單前請以代理商頁面為準。
           </p>
         </section>
 

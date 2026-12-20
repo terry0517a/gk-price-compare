@@ -148,7 +148,7 @@ export default function PriceChart({ points, now }: { points: Point[]; now: numb
 
       {h && hDot && (
         <div
-          className="pointer-events-none absolute -translate-x-1/2 rounded-lg border border-slate-600/60 bg-[#0d1119] px-2.5 py-1.5 text-xs text-slate-200 shadow-lg"
+          className="pointer-events-none absolute -translate-x-1/2 rounded-lg border border-slate-600/60 card-photo px-2.5 py-1.5 text-xs text-slate-200 shadow-lg"
           style={{
             left: `${(hDot.x / W) * 100}%`,
             top: `${(hDot.y / H) * 100 - 22}%`,

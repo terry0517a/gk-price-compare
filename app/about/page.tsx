@@ -2,7 +2,7 @@ import Link from "next/link";
 import SiteHeader from "../site-header";
 import SiteFooter from "../site-footer";
 
-export const metadata = { title: "關於本站與免責聲明｜GK Price Radar" };
+export const metadata = { title: "關於本站與免責聲明｜GK 比價" };
 
 export default function AboutPage() {
   return (
@@ -10,7 +10,6 @@ export default function AboutPage() {
       <SiteHeader />
       <main className="mx-auto max-w-2xl px-4 pb-12 sm:px-6">
         <header className="pb-6 pt-10">
-          <p className="overline-label">About</p>
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-50">
             關於本站與免責聲明
           </h1>
@@ -20,7 +19,7 @@ export default function AboutPage() {
           <section className="glass rounded-xl p-5">
             <h2 className="font-semibold text-slate-100">本站性質</h2>
             <p className="mt-2 text-slate-400">
-              GK Price Radar 是個人性質的 GK
+              GK 比價 是個人性質的 GK
               雕像比價工具，目的是彙整各代理商公開頁面上的價格與庫存資訊，方便收藏者比較參考。
               本站<strong className="text-slate-200">非銷售方</strong>
               ，不販售任何商品、不經手任何交易；所有購買行為均在各代理商官網完成。
@@ -40,8 +39,8 @@ export default function AboutPage() {
             <h2 className="font-semibold text-slate-100">權利人通知（下架窗口）</h2>
             <p className="mt-2 text-slate-400">
               若您是代理商、工作室或版權方，認為本站引用之內容侵害您的權利，或不希望您的商品資訊出現在本站，請來信{" "}
-              <a href="mailto:gkcollectorwork@gmail.com" className="text-sky-400 hover:text-sky-300">
-                gkcollectorwork@gmail.com
+              <a href="mailto:tslw.team@gmail.com" className="text-sky-400 hover:text-sky-300">
+                tslw.team@gmail.com
               </a>
               ，我們將於確認後<strong className="text-slate-200">立即移除</strong>相關內容。
             </p>
@@ -55,8 +54,8 @@ export default function AboutPage() {
                 合作邀約表單
               </Link>
               （留下 Email，我們會直接回信），或來信{" "}
-              <a href="mailto:gkcollectorwork@gmail.com" className="text-emerald-400 hover:text-emerald-300">
-                gkcollectorwork@gmail.com
+              <a href="mailto:tslw.team@gmail.com" className="text-emerald-400 hover:text-emerald-300">
+                tslw.team@gmail.com
               </a>
               。
             </p>

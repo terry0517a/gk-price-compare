@@ -1,4 +1,7 @@
 import type { StockStatus } from "../db/client";
+import { classifyPayment, isBalancePaymentListing } from "../pricing";
+
+export { isBalancePaymentListing };
 
 export interface ProductVariant {
   label: string;
@@ -31,7 +34,8 @@ export function resolvePrice(price: number, variants: ProductVariant[] | null): 
   return real.length > 0 ? Math.min(...real) : price;
 }
 
-// 版本清單去重並檢查：少於兩個不同版本就視為單一版本（null）
+// 版本清單去重並檢查：少於兩個不同版本就視為單一版本（null）。
+// 例外：唯一版本是訂金或尾款要保留，否則訂金會被當成售價拿去比價（唯一版本是全款＝售價，不必保留）
 export function normalizeVariants(
   raw: { label?: unknown; price?: unknown }[],
 ): ProductVariant[] | null {
@@ -46,6 +50,10 @@ export function normalizeVariants(
     if (seen.has(key)) continue;
     seen.add(key);
     variants.push({ label, price });
+  }
+  if (variants.length === 1) {
+    const kind = classifyPayment(variants[0].label);
+    if (kind === "deposit" || kind === "balance") return variants;
   }
   return variants.length >= 2 ? variants : null;
 }
@@ -85,7 +93,3 @@ export function normalizeDescription(raw: string | null | undefined): string | n
   return `${text.slice(0, cut)}…`;
 }
 
-// 【補款】賣場的標價是「尾款餘額」不是售價，入庫會污染比價——所有代理商一律跳過
-export function isBalancePaymentListing(name: string): boolean {
-  return name.includes("補款");
-}

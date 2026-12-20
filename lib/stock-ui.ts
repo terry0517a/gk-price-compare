@@ -8,7 +8,7 @@ export const STOCK_LABELS: Record<StockStatus, string> = {
 };
 
 export const STOCK_STYLES: Record<StockStatus, string> = {
-  in_stock: "border-emerald-400/40 bg-emerald-400/10 text-emerald-300",
-  sold_out: "border-slate-500/40 bg-slate-500/10 text-slate-400",
-  preorder: "border-amber-400/40 bg-amber-400/10 text-amber-300",
+  in_stock: "badge badge-in_stock",
+  sold_out: "badge badge-sold_out",
+  preorder: "badge badge-preorder",
 };

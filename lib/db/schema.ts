@@ -3,7 +3,7 @@
 //
 // 改結構時：語句必須可以重複執行（IF NOT EXISTS），並把 SCHEMA_VERSION 加一。
 // 網站啟動時只要版本一致就完全不碰結構，版本落後才會跑一次下面整段。
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 3;
 
 // 幾個設計決定：
 // - 時間欄位維持 ISO 字串（TEXT）：與原本 Turso 的資料、程式裡的字串比較完全相容
@@ -32,6 +32,9 @@ CREATE TABLE IF NOT EXISTS listings (
   is_featured INTEGER NOT NULL DEFAULT 0,
   variants_json TEXT,
   review_status TEXT NOT NULL DEFAULT 'approved',
+  full_price DOUBLE PRECISION,
+  deposit_price DOUBLE PRECISION,
+  price_parsed_at TEXT COLLATE "C",
   UNIQUE (distributor, source_url)
 );
 
@@ -59,7 +62,8 @@ CREATE TABLE IF NOT EXISTS price_history (
   listing_id INTEGER NOT NULL,
   price DOUBLE PRECISION NOT NULL,
   stock_status TEXT NOT NULL,
-  recorded_at TEXT COLLATE "C" NOT NULL
+  recorded_at TEXT COLLATE "C" NOT NULL,
+  basis TEXT NOT NULL DEFAULT 'legacy'
 );
 
 -- (listing_id, id)：查某件商品的走勢、以及找「每件商品最後一筆快照」都用得到
@@ -71,6 +75,18 @@ CREATE TABLE IF NOT EXISTS backfill_progress (
   site_total INTEGER NOT NULL,
   updated_at TEXT COLLATE "C" NOT NULL
 );
+
+-- 版本 2（2026-12）：全款／訂金分開記錄。既有資料庫補欄位；price_parsed_at 為 NULL＝尚未用新規則解析
+ALTER TABLE listings ADD COLUMN IF NOT EXISTS full_price DOUBLE PRECISION;
+ALTER TABLE listings ADD COLUMN IF NOT EXISTS deposit_price DOUBLE PRECISION;
+ALTER TABLE listings ADD COLUMN IF NOT EXISTS price_parsed_at TEXT COLLATE "C";
+-- 舊價格快照多半是訂金價：標成 legacy，走勢圖只畫 full，避免出現假的「漲價一倍」
+ALTER TABLE price_history ADD COLUMN IF NOT EXISTS basis TEXT NOT NULL DEFAULT 'legacy';
+
+-- 版本 3（2026-12）：「熱門優先」的排序分數（lib/popularity.ts），每天抓取後重算
+ALTER TABLE listings ADD COLUMN IF NOT EXISTS popularity INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_listings_popular
+  ON listings (review_status, content_rating, is_featured DESC, popularity DESC, id DESC);
 
 ALTER TABLE schema_version ENABLE ROW LEVEL SECURITY;
 ALTER TABLE listings ENABLE ROW LEVEL SECURITY;

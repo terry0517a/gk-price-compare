@@ -127,7 +127,7 @@ export default function FeedbackForm({
           (isPartnership && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(contact.trim())) ||
           status === "sending"
         }
-        className="mt-5 w-full rounded-lg bg-sky-500 px-6 py-3 text-sm font-medium text-white transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
+        className="mt-5 w-full btn-primary px-6 py-3 text-sm font-medium text-white transition disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
       >
         {status === "sending" ? "送出中…" : isPartnership ? "送出合作邀約" : "送出回報"}
       </button>

@@ -7,6 +7,7 @@ import type { ListingFacets, ListingSummary, ListingsQuery, StockStatus } from "
 import { distributorLabel } from "@/lib/distributors";
 import { listingsSearchString } from "@/lib/listings-query";
 import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
+import PriceTag from "./price-tag";
 
 // 篩選、搜尋、排序都由伺服器處理：換條件＝導到新網址重新渲染第一頁，
 // 「載入更多」向 /api/listings 取下一頁接在後面（不再一次拿全部商品）
@@ -169,17 +170,14 @@ export default function ListingsBrowser({
           <p className="mb-3 text-xs text-slate-500">
             符合 {total} 件，顯示前 {items.length} 件
           </p>
-          <ul className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
-            {items.map((listing, i) => (
+          <ul className="grid grid-cols-2 gap-4 sm:gap-5 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
+            {items.map((listing) => (
               <li
                 key={listing.id}
-                data-reveal
-                // 每列最多 4 張：依欄位錯開，載入更多的新一批也會依序浮現
-                style={{ "--i": i % 4 } as React.CSSProperties}
                 className="glass glass-hover group overflow-hidden rounded-xl"
               >
                 <Link href={`/item/${listing.id}`} className="block">
-                  <div className="relative aspect-square overflow-hidden bg-[#0d1119]">
+                  <div className="relative aspect-square overflow-hidden card-photo">
                     {listing.imageUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
@@ -194,7 +192,7 @@ export default function ListingsBrowser({
                       </div>
                     )}
                     <span
-                      className={`absolute left-2.5 top-2.5 rounded border px-2 py-0.5 text-[11px] ${STOCK_STYLES[listing.stockStatus]}`}
+                      className={`absolute left-2.5 top-2.5 z-10 badge-tilt ${STOCK_STYLES[listing.stockStatus]}`}
                     >
                       {STOCK_LABELS[listing.stockStatus]}
                     </span>
@@ -213,28 +211,26 @@ export default function ListingsBrowser({
                     <h2 className="mt-1 line-clamp-2 min-h-[2.6em] text-[13px] leading-snug text-slate-200 sm:text-sm">
                       {displayName(listing.name)}
                     </h2>
-                    <p className="mt-2 text-base font-semibold text-slate-50 sm:text-lg">
-                      NT$ {listing.price.toLocaleString()}
-                      {listing.variants && (
-                        <span className="text-xs font-normal text-slate-500"> 起</span>
-                      )}
-                    </p>
+                    <PriceTag listing={listing} size="md" className="mt-2" />
                   </div>
                 </Link>
               </li>
             ))}
           </ul>
           {total > items.length && (
-            <div className="mt-8 text-center">
+            <div className="mt-10">
+              <p className="mb-3 text-center text-xs font-bold text-slate-400">
+                已顯示 {items.length.toLocaleString()} ／ {total.toLocaleString()} 件
+              </p>
               <button
                 type="button"
                 onClick={loadMore}
                 disabled={loading}
-                className="glass glass-hover rounded-lg px-8 py-3 text-sm text-slate-200 disabled:opacity-60"
+                className="btn-more"
               >
-                {loading ? "載入中…" : `載入更多（還有 ${total - items.length} 件）`}
+                {loading ? "載入中…" : "看更多商品 ▼"}
               </button>
-              {loadError && <p className="mt-2 text-xs text-rose-400">載入失敗，請再試一次</p>}
+              {loadError && <p className="mt-2 text-center text-xs text-rose-400">載入失敗，請再試一次</p>}
             </div>
           )}
         </>

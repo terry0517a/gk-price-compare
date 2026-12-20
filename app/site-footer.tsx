@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { DISTRIBUTOR_INFO, distributorLabel } from "@/lib/distributors";
-import { LogoMark } from "./site-header";
 
-const CONTACT_EMAIL = "gkcollectorwork@gmail.com";
+const CONTACT_EMAIL = "tslw.team@gmail.com";
 
 // 全站共用頁尾：品牌、聯絡方式、分區入口、免責聲明
 export default function SiteFooter() {
@@ -16,19 +15,15 @@ export default function SiteFooter() {
       <div className="grid gap-6 sm:grid-cols-3">
         <div>
           <div className="flex items-center gap-2">
-            <LogoMark size={18} />
-            <span className="font-mono text-xs tracking-[0.22em] text-slate-300">
-              GK PRICE RADAR
-            </span>
+            <span className="text-base font-black italic text-slate-50">GK 比價</span>
           </div>
           <p className="mt-2 text-xs leading-relaxed text-slate-500">
-            GK 雕像比價雷達
+            全台 GK 代理商價格一次看
             <span className="ml-2 font-mono text-[10px] text-slate-600">v1.3</span>
           </p>
         </div>
 
         <div>
-          <p className="overline-label">分區</p>
           <ul className="mt-2 space-y-1.5 text-xs">
             <li>
               <Link href="/" className="text-slate-400 hover:text-slate-200">
@@ -54,7 +49,6 @@ export default function SiteFooter() {
         </div>
 
         <div>
-          <p className="overline-label">聯絡</p>
           <ul className="mt-2 space-y-1.5 text-xs">
             <li>
               <Link href="/feedback" className="text-slate-400 hover:text-slate-200">

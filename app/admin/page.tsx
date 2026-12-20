@@ -6,7 +6,7 @@ import AdminNav from "./admin-nav";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "管理後台｜GK Price Radar" };
+export const metadata = { title: "管理後台｜GK 比價" };
 
 export default async function AdminPage() {
   const db = await getDb();
@@ -45,7 +45,6 @@ export default async function AdminPage() {
       <SiteHeader />
       <main className="mx-auto max-w-3xl px-4 pb-12 sm:px-6">
         <header className="pb-6 pt-10">
-          <p className="overline-label">Admin</p>
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-50">管理後台</h1>
           <AdminNav current="/admin" />
         </header>

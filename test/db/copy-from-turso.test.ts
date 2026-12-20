@@ -94,7 +94,10 @@ describe("copyAll (Turso → PostgreSQL)", () => {
     expect((await getListingById(target, 9))?.isFeatured).toBe(true);
     expect((await getListingById(target, 12))?.variants).toEqual([{ label: "訂金", price: 500 }]);
     expect((await getListingById(target, 15))?.reviewStatus).toBe("pending");
-    expect((await getPriceHistory(target, 3)).map((h) => h.price)).toEqual([1000, 1200]);
+    // 舊快照多半是訂金價：搬過來標成 legacy，不畫進走勢圖
+    const history = await target.execute("SELECT price, basis FROM price_history WHERE listing_id = 3 ORDER BY id");
+    expect(history.rows.map((h) => [Number(h.price), h.basis])).toEqual([[1000, "legacy"], [1200, "legacy"]]);
+    expect(await getPriceHistory(target, 3)).toEqual([]);
     expect((await listFeedback(target))[0]).toMatchObject({ id: 7, category: "partnership" });
 
     // 搬完後新增的資料要拿到「接在最大值後面」的編號，不能撞到舊資料
@@ -102,7 +105,7 @@ describe("copyAll (Turso → PostgreSQL)", () => {
       distributor: "jigk", name: "搬家後的新商品", price: 1, currency: "TWD", stockStatus: "in_stock",
       sourceUrl: "https://example.com/new", imageUrl: null, scrapedAt: "2026-12-01T00:00:00.000Z",
       series: null, contentRating: "general", ratingSource: "auto", description: null,
-      isFeatured: false, variants: null, reviewStatus: "pending",
+      isFeatured: false, variants: null, reviewStatus: "pending", fullPrice: 1, depositPrice: null,
     });
     const all = await getAllListings(target);
     expect(all).toHaveLength(1201);

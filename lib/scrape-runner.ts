@@ -20,6 +20,7 @@ import {
   getDb,
   upsertListing,
   getListingsForEnrichment,
+  setPopularity,
   getPlaceholderPriceCandidates,
   updateListingEnrichment,
   replaceAllMatches,
@@ -35,6 +36,8 @@ import {
   computeMatches,
   type ContentRating,
 } from "./matching";
+import { derivePrices, toListingPrices } from "./pricing";
+import { popularityScore } from "./popularity";
 
 const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
@@ -50,7 +53,7 @@ function sleep(ms: number): Promise<void> {
 // 一次失敗就放棄會讓那家整天沒資料
 const RETRY_DELAYS_MS = [2000, 5000];
 
-async function fetchHtml(url: string): Promise<string> {
+export async function fetchHtml(url: string): Promise<string> {
   for (let attempt = 0; ; attempt++) {
     try {
       // 逾時上限：對方不回應時不能無限等（GK國度曾卡住 10 分鐘以上）。
@@ -163,6 +166,11 @@ const DISTRIBUTORS: Distributor[] = [
   },
 ];
 
+// 各家商品頁解析器（重抓價格腳本用：已知網址、只需解析）
+export const PRODUCT_PARSERS: Record<string, (html: string) => ScrapedProduct> = Object.fromEntries(
+  DISTRIBUTORS.map((d) => [d.id, d.parseProductPage]),
+);
+
 // EasyStore 系：sitemap_products 索引 → 各分頁 → 依 lastmod 取最新 limit 筆商品
 async function easystoreNewestByLastmod(origin: string, limit: number): Promise<string[]> {
   const index = await fetchHtml(`${origin}/sitemap_products.xml?page=1&limit=500`);
@@ -217,7 +225,10 @@ export async function repairPlaceholderPrices(
     const price = resolvePrice(l.price, variants);
     const variantsChanged = JSON.stringify(variants) !== JSON.stringify(l.variants);
     if (price === l.price && !variantsChanged) continue;
-    await setPriceAndVariants(db, l.id, price, variants);
+    // 版本變了，全款／訂金也要跟著重算（佔位價不算全款）
+    const derived = derivePrices(price, variants);
+    const fullPrice = derived.fullPrice !== null && isPlaceholderPrice(derived.fullPrice) ? null : derived.fullPrice;
+    await setPriceAndVariants(db, l.id, fullPrice ?? price, variants, fullPrice, derived.depositPrice);
     repaired++;
   }
   return { repaired, hidden: await hidePlaceholderPrices(db) };
@@ -256,6 +267,30 @@ export async function enrichAndMatch(
   );
   // 配對是約 20 秒的純運算，算完時閒置連線可能已斷；整表重建可安全重試
   await retryOnStaleSocket(() => replaceAllMatches(db, pairs));
+
+  // 熱門分數：幾家在賣要等配對算完才知道；作品用這次剛判定的結果
+  const sellers = new Map<number, Set<number>>();
+  for (const p of pairs) {
+    if (!sellers.has(p.listingId)) sellers.set(p.listingId, new Set());
+    if (!sellers.has(p.matchedListingId)) sellers.set(p.matchedListingId, new Set());
+    sellers.get(p.listingId)!.add(p.matchedListingId);
+    sellers.get(p.matchedListingId)!.add(p.listingId);
+  }
+  const rescored = listings
+    .map((l) => ({
+      id: l.id,
+      before: l.popularity,
+      popularity: popularityScore({
+        name: l.name,
+        series: detectSeries(l.name),
+        stockStatus: l.stockStatus,
+        hasImage: l.hasImage,
+        fullPrice: l.fullPrice,
+        otherSellers: sellers.get(l.id)?.size ?? 0,
+      }),
+    }))
+    .filter((s) => s.popularity !== s.before);
+  await retryOnStaleSocket(() => setPopularity(db, rescored));
 
   return {
     enriched: changed.length,
@@ -316,11 +351,15 @@ export async function runScrape(options: ScrapeOptions = {}): Promise<ScrapeSumm
         }
         const contentRating = detectRating(product.name);
         // 主標價是佔位價（99999 等）時改用最低的真實版本價；都沒有就隱藏
-        const price = resolvePrice(product.price, product.variants);
+        const prices = toListingPrices({
+          ...product,
+          price: resolvePrice(product.price, product.variants),
+        });
         await upsertListing(db, {
           distributor: distributor.id,
           name: product.name,
-          price,
+          // 標價改存全款價；訂金另存，永不參與比價
+          ...prices,
           currency: "TWD",
           stockStatus: product.stockStatus,
           sourceUrl: url,
@@ -336,7 +375,7 @@ export async function runScrape(options: ScrapeOptions = {}): Promise<ScrapeSumm
           variants: product.variants,
           // 隔離待審：關鍵字判「一般」的新商品先隱藏，人工看圖放行才上首頁；
           // 性感系/18+ 反正只進各自專區，直接放行（重抓不會把 approved 退回）
-          reviewStatus: reviewStatusFor(contentRating, price),
+          reviewStatus: reviewStatusFor(contentRating, prices.price),
         });
         success++;
         items.push({
@@ -344,7 +383,7 @@ export async function runScrape(options: ScrapeOptions = {}): Promise<ScrapeSumm
           url,
           ok: true,
           name: product.name,
-          price,
+          price: prices.price,
           stockStatus: product.stockStatus,
         });
       } catch (err) {

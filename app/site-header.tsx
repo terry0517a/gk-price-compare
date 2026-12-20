@@ -1,16 +1,5 @@
 import Link from "next/link";
 
-export function LogoMark({ size = 22 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden>
-      <circle cx="12" cy="12" r="9" stroke="#38bdf8" strokeWidth="1.6" />
-      <circle cx="12" cy="12" r="4.2" stroke="#818cf8" strokeWidth="1.6" />
-      <path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4" stroke="#38bdf8" strokeWidth="1.6" strokeLinecap="round" />
-      <circle cx="12" cy="12" r="1.4" fill="#38bdf8" />
-    </svg>
-  );
-}
-
 // 內容最大寬度：寬螢幕（1920）下 1280 的欄位兩側會留 320px 空底，看起來像被裁切；
 // 放寬到 1700 仍保留閱讀邊界。各頁 <main> 與頁首共用這個值。
 export const PAGE_WIDTH = "max-w-[1700px]";
@@ -21,13 +10,10 @@ export const PAGE_GUTTER = "px-4 sm:px-6 lg:px-10";
 // 搜尋送出後回到首頁以 ?q= 過濾；點 LOGO 回到未篩選的首頁
 export default function SiteHeader() {
   return (
-    <header className={`site-header w-full pt-5 ${PAGE_GUTTER}`}>
+    <header className={`site-header w-full py-3 ${PAGE_GUTTER}`}>
       <div className={`mx-auto flex flex-wrap items-center gap-x-4 gap-y-2.5 py-1 sm:flex-nowrap ${PAGE_WIDTH}`}>
       <Link href="/" className="flex shrink-0 items-center gap-2.5 transition hover:opacity-80">
-        <LogoMark />
-        <span className="font-mono text-sm font-semibold tracking-[0.22em] text-slate-100">
-          GK PRICE RADAR
-        </span>
+        <span className="logo"><b>GK</b>比價</span>
       </Link>
 
       <form action="/" method="GET" className="order-3 w-full sm:order-none sm:w-auto sm:flex-1 sm:px-4">

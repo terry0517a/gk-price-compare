@@ -23,6 +23,8 @@ function makeListing(overrides: Partial<Listing> = {}): Listing {
     distributor: "notwogk",
     name: "〘 結單 〙 代購請聊聊 七龍珠 布羅利 雕像",
     price: 5000,
+    fullPrice: 5000,
+    depositPrice: null,
     currency: "TWD",
     stockStatus: "preorder",
     sourceUrl: `https://example.com/${Math.random()}`,
@@ -277,7 +279,9 @@ describe("lean reads for the scheduled jobs (database egress is metered)", () =>
 
     const rows = await getListingsForEnrichment(db);
     expect(rows).toHaveLength(2);
-    expect(Object.keys(rows[0]).sort()).toEqual(["contentRating", "distributor", "id", "name", "ratingSource", "series"]);
+    expect(Object.keys(rows[0]).sort()).toEqual([
+      "contentRating", "distributor", "fullPrice", "hasImage", "id", "name", "popularity", "ratingSource", "series", "stockStatus",
+    ]);
     expect(rows[0].series).toBe("七龍珠");
     expect(rows[1]).toMatchObject({ contentRating: "adult", ratingSource: "manual" });
 

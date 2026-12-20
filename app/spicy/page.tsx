@@ -9,7 +9,7 @@ import SiteHeader, { PAGE_WIDTH, PAGE_GUTTER } from "../site-header";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "性感系專區｜GK Price Radar",
+  title: "性感系專區｜GK 比價",
   robots: { index: false, follow: false },
 };
 

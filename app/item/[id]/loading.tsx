@@ -1,7 +1,7 @@
 // 商品詳細頁載入骨架
 export default function ItemLoading() {
   return (
-    <main className="mx-auto max-w-5xl px-4 py-10 sm:px-5">
+    <main className="mx-auto max-w-7xl px-4 py-10 sm:px-5">
       <div className="skeleton h-4 w-24" />
 
       <div className="glass mt-4 grid gap-6 rounded-2xl p-6 sm:grid-cols-2">

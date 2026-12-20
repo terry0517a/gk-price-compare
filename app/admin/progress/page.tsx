@@ -8,7 +8,7 @@ import AdminNav from "../admin-nav";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "資料回填進度｜GK Price Radar" };
+export const metadata = { title: "資料回填進度｜GK 比價" };
 
 export default async function ProgressPage() {
   const db = await getDb();
@@ -103,7 +103,7 @@ export default async function ProgressPage() {
               </div>
               <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-slate-400/10">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-sky-500 to-sky-400 transition-all duration-700"
+                  className="h-full rounded-full bg-sky-500 transition-all duration-700"
                   style={{ width: `${r.pct ?? 0}%` }}
                 />
               </div>

@@ -1,4 +1,4 @@
-import { normalizeDescription, type ScrapedProduct } from "./types";
+import { normalizeDescription, normalizeVariants, type ProductVariant, type ScrapedProduct } from "./types";
 
 export function extractProductUrlsFromSitemap(xml: string, limit?: number): string[] {
   const urls = new Set<string>();
@@ -11,6 +11,39 @@ export function extractProductUrlsFromSitemap(xml: string, limit?: number): stri
   }
 
   return [...urls];
+}
+
+// Cyberbiz 的 productVariantsInfo：版本以 | 分隔，每筆
+// 「id,sku,價格,…,…,…,…,版本名,商品名 - 版本名,廠商,」。版本名本身可能含逗號，
+// 所以用「後面的完整名稱以 ' - 版本名' 結尾」來找出版本名的邊界
+export function parseVariantsInfo(info: string): ProductVariant[] | null {
+  const raw: { label: string; price: number }[] = [];
+  for (const record of info.split("|")) {
+    const fields = record.split(",");
+    if (fields.length < 9) continue;
+    const price = Number(fields[2]);
+    const rest = fields.slice(7).join(",").replace(/,[^,]*,?$/, "");
+    let label = fields[7];
+    for (let i = rest.indexOf(","); i !== -1; i = rest.indexOf(",", i + 1)) {
+      const candidate = rest.slice(0, i);
+      if (rest.slice(i + 1).endsWith(` - ${candidate}`)) {
+        label = candidate;
+        break;
+      }
+    }
+    raw.push({ label, price });
+  }
+  return normalizeVariants(raw);
+}
+
+function extractVariants(html: string): ProductVariant[] | null {
+  const m = html.match(/productVariantsInfo:\s*"((?:[^"\\]|\\.)*)"/);
+  if (!m) return null;
+  try {
+    return parseVariantsInfo(JSON.parse(`"${m[1]}"`));
+  } catch {
+    return null;
+  }
 }
 
 export function parseProductPage(html: string): ScrapedProduct {
@@ -58,7 +91,7 @@ export function parseProductPage(html: string): ScrapedProduct {
     stockStatus,
     imageUrl: data.image ?? null,
     description: normalizeDescription(data.description),
-    // toyer 頁面沒有版本結構
-    variants: null,
+    // JSON-LD 的價格是最低版本（多半是訂金）；訂金／全款版本在 productVariantsInfo
+    variants: extractVariants(html),
   };
 }
