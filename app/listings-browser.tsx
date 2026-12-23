@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ListingFacets, ListingSummary, ListingsQuery, StockStatus } from "@/lib/db/client";
 import { distributorLabel } from "@/lib/distributors";
-import { listingsSearchString } from "@/lib/listings-query";
+import { listingsSearchString, MAX_OFFSET, PAGE_SIZE } from "@/lib/listings-query";
 import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
 import { displayName } from "@/lib/display-name";
 import PriceTag from "./price-tag";
@@ -43,6 +43,15 @@ export default function ListingsBrowser({
     const next = { ...query, ...changes, offset: 0 };
     router.push(`${basePath}${listingsSearchString(next)}`, { scroll: false });
   };
+
+  // 給商品頁的「返回列表」用：這個分頁逛過列表，上一頁才是列表
+  useEffect(() => {
+    try {
+      sessionStorage.setItem("gk-from-list", "1");
+    } catch {
+      // 無痕模式等存不了就算了
+    }
+  }, []);
 
   const fetchPage = useCallback(
     async (offset: number): Promise<ListingSummary[]> => {
@@ -154,10 +163,10 @@ export default function ListingsBrowser({
         </div>
         {/* 指定了庫存狀態時這個開關沒有作用，不顯示 */}
         {stock === "" && (
-          <label className="flex cursor-pointer select-none items-center gap-1.5 text-xs font-bold text-slate-400">
+          <label className="flex cursor-pointer select-none items-center gap-2 py-2 text-xs font-bold text-slate-400">
             <input
               type="checkbox"
-              className="h-4 w-4 accent-[#e60012]"
+              className="h-5 w-5 accent-[#e60012]"
               checked={includeUnavailable}
               onChange={(e) => navigate({ includeUnavailable: e.target.checked })}
             />
@@ -182,7 +191,8 @@ export default function ListingsBrowser({
       ) : (
         <>
           <p className="mb-3 text-xs text-slate-500">
-            符合 {total} 件，顯示前 {items.length} 件
+            {stock === "" && !includeUnavailable ? "現在買得到的" : "符合"} {total.toLocaleString()} 件
+            {q === "" && distributor === "" && stock === "" ? "（同款合併計算）" : ""}，顯示前 {items.length} 件
           </p>
           <ul className="grid grid-cols-2 gap-4 sm:gap-5 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
             {items.map((listing) => (
@@ -217,7 +227,7 @@ export default function ListingsBrowser({
                       {merged(listing) ? `${listing.groupSellers} 家代理商` : distributorLabel(listing.distributor)}
                       {listing.series && <span> · {listing.series}</span>}
                       {listing.variants && (
-                        <span className="ml-1.5 rounded border border-sky-400/30 px-1.5 py-px text-[10px] text-sky-400">
+                        <span className="ml-1.5 whitespace-nowrap rounded border border-sky-400/30 px-1.5 py-px text-[10px] text-sky-400">
                           {listing.variants.length} 個版本
                         </span>
                       )}
@@ -225,13 +235,19 @@ export default function ListingsBrowser({
                     <h2 className="mt-1 line-clamp-2 min-h-[2.6em] text-[13px] leading-snug text-slate-200 sm:text-sm">
                       {displayName(listing.name)}
                     </h2>
-                    <PriceTag listing={listing} size="md" className="mt-2" grouped={merged(listing)} />
+                    {/* 固定高度：有沒有第二行（訂金／幾家在賣）卡片都一樣高 */}
+                    <PriceTag listing={listing} size="md" className="mt-2 min-h-[3.25rem]" grouped={merged(listing)} />
                   </div>
                 </Link>
               </li>
             ))}
           </ul>
-          {total > items.length && (
+          {total > items.length && items.length >= MAX_OFFSET + PAGE_SIZE && (
+            <p className="mt-10 text-center text-xs font-bold text-slate-400">
+              已顯示 {items.length.toLocaleString()} 件。想找特定商品，用上方的搜尋或篩選會更快。
+            </p>
+          )}
+          {total > items.length && items.length < MAX_OFFSET + PAGE_SIZE && (
             <div className="mt-10">
               <p className="mb-3 text-center text-xs font-bold text-slate-400">
                 已顯示 {items.length.toLocaleString()} ／ {total.toLocaleString()} 件

@@ -28,7 +28,7 @@ export default async function AdultPage({ searchParams }: PageProps) {
 
   return (
     <>
-      <SiteHeader />
+      <SiteHeader searchPath="/adult" q={query.q} />
       <ContentGate
       storageKey="gk-adult-confirmed"
       badge="18+"

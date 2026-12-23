@@ -20,7 +20,8 @@ export interface ScrapedProduct {
 
 // 店家對「售罄、結單、代購請聊聊」的商品常標一個佔位價（99999、0、1…），那不是售價：
 // 入庫後會被當成真實價格顯示，還會在「高價優先」排序時擠到最前面（2026-12-09 Terry 發現）
-export const PLACEHOLDER_PRICES = [99999, 999999, 9999999, 99999999];
+// 9999 於 2026-12-20 加入：59 件公開商品標 9999，幾乎都是「受鑿／代購請聊聊」
+export const PLACEHOLDER_PRICES = [9999, 99999, 999999, 9999999, 99999999];
 
 export function isPlaceholderPrice(price: number): boolean {
   return !(price > 1) || PLACEHOLDER_PRICES.includes(price);

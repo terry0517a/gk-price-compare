@@ -8,7 +8,9 @@ export const PAGE_GUTTER = "px-4 sm:px-6 lg:px-10";
 // 全站共用頂欄（StockX 式）：LOGO｜置中大搜尋框｜分區入口。
 // 橫跨整個視窗，放在各頁 <main> 之外；內容本身仍以 PAGE_WIDTH 置中。
 // 搜尋送出後回到首頁以 ?q= 過濾；點 LOGO 回到未篩選的首頁
-export default function SiteHeader() {
+// searchPath：性感系／18+ 專區的搜尋要留在該專區（否則一律跳回首頁，專區商品搜不到）
+// q：目前的搜尋字，留在搜尋框裡方便修改
+export default function SiteHeader({ searchPath = "/", q = "" }: { searchPath?: string; q?: string }) {
   return (
     <header className={`site-header w-full py-3 ${PAGE_GUTTER}`}>
       <div className={`mx-auto flex flex-wrap items-center gap-x-4 gap-y-2.5 py-1 sm:flex-nowrap ${PAGE_WIDTH}`}>
@@ -16,23 +18,28 @@ export default function SiteHeader() {
         <span className="logo"><b>GK</b>比價</span>
       </Link>
 
-      <form action="/" method="GET" className="order-3 w-full sm:order-none sm:w-auto sm:flex-1 sm:px-4">
+      <form action={searchPath} method="GET" className="order-3 w-full sm:order-none sm:w-auto sm:flex-1 sm:px-4">
         <input
           type="search"
           name="q"
+          defaultValue={q}
+          key={q}
           placeholder="搜尋商品、角色、作品、工作室…"
           className="glass w-full rounded-lg px-4 py-2.5 text-base text-slate-100 placeholder-slate-500 outline-none focus:border-sky-400/50 sm:mx-auto sm:block sm:max-w-xl sm:text-sm"
         />
       </form>
 
       <nav className="ml-auto flex shrink-0 items-center gap-4 text-xs sm:ml-0">
-        <Link href="/feedback" className="text-slate-400 transition hover:text-slate-200">
+        <Link href="/favorites" className="py-2 text-slate-400 transition hover:text-slate-200">
+          收藏
+        </Link>
+        <Link href="/feedback" className="py-2 text-slate-400 transition hover:text-slate-200">
           聯絡
         </Link>
-        <Link href="/spicy" className="text-slate-400 transition hover:text-slate-200">
+        <Link href="/spicy" className="py-2 text-slate-400 transition hover:text-slate-200">
           性感系
         </Link>
-        <Link href="/adult" className="text-amber-400/80 transition hover:text-amber-300">
+        <Link href="/adult" className="py-2 text-amber-400/80 transition hover:text-amber-300">
           18+
         </Link>
       </nav>

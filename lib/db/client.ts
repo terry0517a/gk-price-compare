@@ -215,8 +215,8 @@ function nullableNumber(value: unknown): number | null {
 
 export async function upsertListing(database: Db, listing: Listing): Promise<void> {
   await database.execute({
-    sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at, series, content_rating, rating_source, description, is_featured, variants_json, review_status, full_price, deposit_price, price_parsed_at)
-          VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt, :series, :contentRating, :ratingSource, :description, :isFeatured, :variantsJson, :reviewStatus, :fullPrice, :depositPrice, :scrapedAt)
+    sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at, series, content_rating, rating_source, description, is_featured, variants_json, review_status, full_price, deposit_price, price_parsed_at, first_seen_at)
+          VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt, :series, :contentRating, :ratingSource, :description, :isFeatured, :variantsJson, :reviewStatus, :fullPrice, :depositPrice, :scrapedAt, :scrapedAt)
           ON CONFLICT(distributor, source_url) DO UPDATE SET
             name = excluded.name,
             price = excluded.price,
@@ -495,16 +495,18 @@ export async function queryListingsPage(
 ): Promise<{ items: ListingSummary[]; total: number | null }> {
   const where = ["review_status = 'approved'", "content_rating = ?"];
   const whereArgs: (string | number)[] = [query.contentRating];
-  if (query.q) {
+  // 多個字用空白分開時，每個字都要出現、順序不拘（「寶可夢 皮卡丘」＝「皮卡丘 寶可夢」）
+  for (const term of query.q.split(/\s+/).filter(Boolean).slice(0, 6)) {
     where.push("name ILIKE ? ESCAPE '\\'");
-    whereArgs.push(likeContains(query.q));
+    whereArgs.push(likeContains(term));
   }
   if (query.distributor) {
     where.push("distributor = ?");
     whereArgs.push(query.distributor);
-  } else {
-    where.push(LEAD_ONLY);
   }
+  // 同款合併只用在「逛」的時候。搜尋、指定代理商或庫存狀態時每件都要找得到：
+  // 否則關鍵字只出現在非代表那一家的名稱裡、或只有非代表那家有現貨時，會查不到
+  if (!query.distributor && !query.q && !query.stock) where.push(LEAD_ONLY);
   if (query.stock) {
     where.push("stock_status = ?");
     whereArgs.push(query.stock);
@@ -518,7 +520,7 @@ export async function queryListingsPage(
   const whereSql = where.join(" AND ");
   const order =
     query.sort === "newest"
-      ? { sql: "scraped_at DESC, id DESC", args: [] as string[] }
+      ? { sql: "first_seen_at DESC NULLS LAST, id DESC", args: [] as string[] }
       : popularOrder();
 
   const pageStatement = {
@@ -553,7 +555,7 @@ export async function getListingFacets(
   const [summary, distributors, stock, series] = await database.batch(
     [
       { sql: `SELECT COUNT(*) AS n, MAX(scraped_at) AS last FROM listings WHERE ${visible}`, args: [contentRating] },
-      { sql: `SELECT distributor AS k, COUNT(*) AS n FROM listings WHERE ${visible} GROUP BY distributor ORDER BY distributor`, args: [contentRating] },
+      { sql: `SELECT distributor AS k, COUNT(*) AS n FROM listings WHERE ${visible} AND ${AVAILABLE_ONLY} GROUP BY distributor ORDER BY distributor`, args: [contentRating] },
       { sql: `SELECT stock_status AS k, COUNT(*) AS n FROM listings WHERE ${visible} GROUP BY stock_status`, args: [contentRating] },
       // 作品件數要跟點進去的預設列表一致：同款只算一次、不算買不到的
       { sql: `SELECT series AS k, COUNT(*) AS n FROM listings WHERE ${visible} AND series IS NOT NULL AND ${LEAD_ONLY} AND ${AVAILABLE_ONLY} GROUP BY series ORDER BY n DESC, series`, args: [contentRating] },
@@ -586,6 +588,7 @@ export async function getSeriesOverview(database: Db): Promise<SeriesOverview> {
                FILTER (WHERE image_url IS NOT NULL))[1] AS image
      FROM listings
      WHERE review_status = 'approved' AND content_rating = 'general'
+       AND ${LEAD_ONLY} AND ${AVAILABLE_ONLY}
      GROUP BY series`,
   );
   const overview: SeriesOverview = { total: 0, withoutSeries: 0, series: [] };
@@ -630,7 +633,7 @@ export async function getHomeSections(
       },
       {
         sql: `SELECT ${SUMMARY_COLUMNS} FROM listings WHERE ${visible}
-              ORDER BY scraped_at DESC, id DESC LIMIT ${HOME_SECTION_SIZE}`,
+              ORDER BY first_seen_at DESC NULLS LAST, id DESC LIMIT ${HOME_SECTION_SIZE}`,
         args: [],
       },
       // 每個角色多取幾件備用：同一件商品名稱含兩個角色時，不能重複當背景
@@ -710,7 +713,8 @@ export async function applyReviewBatch(
   const placeholders = ids.map(() => "?").join(", ");
   const sqlByAction: Record<ReviewAction, string> = {
     approve: `UPDATE listings SET review_status = 'approved' WHERE id IN (${placeholders})`,
-    hide: `UPDATE listings SET review_status = 'pending' WHERE id IN (${placeholders})`,
+    // 人工下架要記成人工決定（rating_source=manual），否則隔天工作室信譽自動放行又會把它放回來
+    hide: `UPDATE listings SET review_status = 'pending', rating_source = 'manual' WHERE id IN (${placeholders})`,
     suggestive: `UPDATE listings SET content_rating = 'suggestive', rating_source = 'manual',
                  review_status = 'approved' WHERE id IN (${placeholders})`,
     adult: `UPDATE listings SET content_rating = 'adult', rating_source = 'manual',
@@ -720,6 +724,15 @@ export async function applyReviewBatch(
     unfeature: `UPDATE listings SET is_featured = 0 WHERE id IN (${placeholders})`,
   };
   const result = await database.execute({ sql: sqlByAction[action], args: ids });
+  // 狀態或分級變了，原本的同款分組就不可信：這幾件、以及拿它們當代表的商品都先各自獨立顯示，
+  // 等下一次每日整理重新分組（否則代表被下架時，同組的其他家會跟著從列表消失）
+  if (action !== "feature" && action !== "unfeature") {
+    await database.execute({
+      sql: `UPDATE listings SET group_lead_id = NULL, group_sellers = 1, group_min_price = NULL
+            WHERE id IN (${placeholders}) OR group_lead_id IN (${placeholders})`,
+      args: [...ids, ...ids],
+    });
+  }
   return Number(result.rowsAffected ?? 0);
 }
 
@@ -936,6 +949,39 @@ export async function insertFeedback(
   });
 }
 
+// 回報表單防灌水：短時間內的總則數上限＋同內容不重複存。
+// 不記 IP（不想為了防灌水開始蒐集訪客資料），所以是全站共用的上限
+export const FEEDBACK_WINDOW_MS = 10 * 60 * 1000;
+export const FEEDBACK_MAX_PER_WINDOW = 8;
+
+export type FeedbackResult = "saved" | "duplicate" | "throttled";
+
+export async function submitFeedback(
+  database: Db,
+  message: string,
+  contact: string | null,
+  category: FeedbackCategory = "issue",
+  now: Date = new Date(),
+): Promise<FeedbackResult> {
+  const since = new Date(now.getTime() - FEEDBACK_WINDOW_MS).toISOString();
+  const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+  const row = (
+    await database.execute({
+      sql: `SELECT COUNT(*) FILTER (WHERE created_at >= ?) AS recent,
+                   COUNT(*) FILTER (WHERE message = ?) AS same
+            FROM feedback WHERE created_at >= ?`,
+      args: [since, message, dayAgo],
+    })
+  ).rows[0];
+  if (Number(row.same) > 0) return "duplicate";
+  if (Number(row.recent) >= FEEDBACK_MAX_PER_WINDOW) return "throttled";
+  await database.execute({
+    sql: `INSERT INTO feedback (message, contact, category, created_at) VALUES (?, ?, ?, ?)`,
+    args: [message, contact, category, now.toISOString()],
+  });
+  return "saved";
+}
+
 export async function listFeedback(database: Db): Promise<FeedbackEntry[]> {
   const result = await database.execute(
     `SELECT id, message, contact, category, created_at AS "createdAt" FROM feedback ORDER BY id DESC`,
@@ -1066,6 +1112,73 @@ export async function listBackfillProgress(database: Db): Promise<BackfillProgre
     siteTotal: Number(row.siteTotal),
     updatedAt: String(row.updatedAt),
   }));
+}
+
+// ── 訪客統計 ──────────────────────────────────────────────
+// 日期一律用台北時間的 YYYY-MM-DD
+export function taipeiDay(now: Date = new Date()): string {
+  return new Date(now.getTime() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+// 只記公開商品；不存在或未公開的 id 不會寫入（避免有人亂打 id 灌出一堆列）
+export async function recordItemView(database: Db, listingId: number, now: Date = new Date()): Promise<void> {
+  await database.execute({
+    sql: `INSERT INTO item_views (listing_id, day, views)
+          SELECT id, ?, 1 FROM listings WHERE id = ? AND review_status = 'approved'
+          ON CONFLICT (listing_id, day) DO UPDATE SET views = item_views.views + 1`,
+    args: [taipeiDay(now), listingId],
+  });
+}
+
+// 最近 N 天每件商品的瀏覽數（熱門分數用）
+export async function getRecentViews(database: Db, days = 30, now: Date = new Date()): Promise<Map<number, number>> {
+  const since = taipeiDay(new Date(now.getTime() - days * 24 * 60 * 60 * 1000));
+  const result = await database.execute({
+    sql: "SELECT listing_id, SUM(views) AS n FROM item_views WHERE day >= ? GROUP BY listing_id",
+    args: [since],
+  });
+  return new Map(result.rows.map((row) => [Number(row.listing_id), Number(row.n)]));
+}
+
+export interface ViewStats {
+  today: number;
+  last7: number;
+  last30: number;
+  daily: { day: string; views: number }[];
+  top: { id: number; name: string; views: number }[];
+}
+
+export async function getViewStats(database: Db, now: Date = new Date()): Promise<ViewStats> {
+  const dayOffset = (n: number) => taipeiDay(new Date(now.getTime() - n * 24 * 60 * 60 * 1000));
+  const [daily, top] = await database.batch([
+    { sql: "SELECT day, SUM(views) AS n FROM item_views WHERE day >= ? GROUP BY day ORDER BY day DESC", args: [dayOffset(29)] },
+    {
+      sql: `SELECT l.id, l.name, SUM(v.views) AS n FROM item_views v JOIN listings l ON l.id = v.listing_id
+            WHERE v.day >= ? GROUP BY l.id, l.name ORDER BY n DESC, l.id LIMIT 10`,
+      args: [dayOffset(6)],
+    },
+  ]);
+  const days = daily.rows.map((row) => ({ day: String(row.day), views: Number(row.n) }));
+  const sum = (since: string) => days.filter((d) => d.day >= since).reduce((s, d) => s + d.views, 0);
+  return {
+    today: sum(dayOffset(0)),
+    last7: sum(dayOffset(6)),
+    last30: sum(dayOffset(29)),
+    daily: days.slice(0, 14),
+    top: top.rows.map((row) => ({ id: Number(row.id), name: String(row.name), views: Number(row.n) })),
+  };
+}
+
+// 收藏清單：依 id 取公開商品（未公開或已不存在的 id 直接略過）
+export async function getListingsByIds(database: Db, ids: number[]): Promise<ListingSummary[]> {
+  if (ids.length === 0) return [];
+  const result = await database.execute({
+    sql: `SELECT ${SUMMARY_COLUMNS} FROM listings
+          WHERE review_status = 'approved' AND id IN (${ids.map(() => "?").join(", ")})`,
+    args: ids,
+  });
+  const byId = new Map(result.rows.map(rowToSummary).map((l) => [l.id, l]));
+  return ids.flatMap((id) => byId.get(id) ?? []);
 }
 
 export interface ListingCounts {

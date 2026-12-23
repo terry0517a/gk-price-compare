@@ -52,7 +52,8 @@ describe("selectRescrapeBatch", () => {
     await db.execute("UPDATE listings SET price_parsed_at = 'x' WHERE source_url = 'https://t/b'");
 
     const batch = await selectRescrapeBatch(db, "toyer", 10);
-    expect(batch.map((t) => t.sourceUrl)).toEqual(["https://t/a", "https://t/c"]);
+    // 還沒解析的排前面；有剩餘名額才輪到「最久沒更新」的既有商品
+    expect(batch.map((t) => t.sourceUrl)).toEqual(["https://t/a", "https://t/c", "https://t/b"]);
     expect((await selectRescrapeBatch(db, "toyer", 1)).map((t) => t.sourceUrl)).toEqual(["https://t/a"]);
   });
 
@@ -65,10 +66,35 @@ describe("selectRescrapeBatch", () => {
     // b 抓取失敗：什麼都不做
     await markPriceParsed(db, c.id, NOW); // 404 已下架
 
-    expect((await selectRescrapeBatch(db, "toyer", 10)).map((t) => t.sourceUrl)).toEqual(["https://t/b"]);
+    const next = await selectRescrapeBatch(db, "toyer", 10);
+    expect(next[0].sourceUrl).toBe("https://t/b");
+    expect(next).toHaveLength(3); // a、c 進入輪替更新
+    const gone = (await getAllListings(db)).find((l) => l.id === c.id)!;
+    expect(gone.stockStatus).toBe("sold_out"); // 頁面沒了＝買不到
     const row = (await getAllListings(db)).find((l) => l.id === a.id)!;
     expect([row.price, row.fullPrice, row.depositPrice]).toEqual([2220, 2220, 820]);
     expect(row.variants).toHaveLength(2);
+  });
+});
+
+describe("rotating refresh of already-parsed listings", () => {
+  it("picks the least recently scraped first and updates stock, price and time", async () => {
+    const LATER = "2026-12-21T00:00:00.000Z";
+    const db = await freshDb();
+    await upsertListing(db, makeListing({ sourceUrl: "https://t/new", scrapedAt: "2026-12-10T00:00:00.000Z" }));
+    await upsertListing(db, makeListing({ sourceUrl: "https://t/old", scrapedAt: "2026-10-01T00:00:00.000Z" }));
+    const batch = await selectRescrapeBatch(db, "toyer", 1);
+    expect(batch.map((t) => t.sourceUrl)).toEqual(["https://t/old"]);
+
+    await applyReparsedPrices(db, batch[0].id, { name: "測試商品", description: null, price: 3000, variants: null, stockStatus: "sold_out" }, LATER);
+    const row = (await getAllListings(db)).find((l) => l.id === batch[0].id)!;
+    expect([row.price, row.stockStatus, row.scrapedAt]).toEqual([3000, "sold_out", LATER]);
+    // 更新過的排到最後，下一輪換別件
+    expect((await selectRescrapeBatch(db, "toyer", 1)).map((t) => t.sourceUrl)).toEqual(["https://t/new"]);
+
+    // 店家改標佔位價：不覆蓋原本的價格
+    await applyReparsedPrices(db, batch[0].id, { name: "測試商品", description: null, price: 99999, variants: null, stockStatus: "sold_out" }, LATER);
+    expect((await getAllListings(db)).find((l) => l.id === batch[0].id)!.price).toBe(3000);
   });
 });
 
@@ -97,7 +123,7 @@ describe("recomputeStoredPrices", () => {
     expect([k1.price, k1.fullPrice, k1.depositPrice]).toEqual([9120, 9120, 4320]);
     expect([k2.price, k2.fullPrice, k2.depositPrice]).toEqual([500, null, 500]);
     // 沒有版本資料的留給重抓
-    expect((await selectRescrapeBatch(db, "kytoyscollection", 10)).map((t) => t.sourceUrl)).toEqual(["https://k/3"]);
+    expect((await selectRescrapeBatch(db, "kytoyscollection", 10))[0].sourceUrl).toBe("https://k/3");
 
     // 重跑無事可做
     expect((await recomputeStoredPrices(db, { apply: true, now: NOW })).updated).toBe(0);

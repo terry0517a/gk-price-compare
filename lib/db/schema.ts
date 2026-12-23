@@ -3,7 +3,7 @@
 //
 // 改結構時：語句必須可以重複執行（IF NOT EXISTS），並把 SCHEMA_VERSION 加一。
 // 網站啟動時只要版本一致就完全不碰結構，版本落後才會跑一次下面整段。
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 7;
 
 // 幾個設計決定：
 // - 時間欄位維持 ISO 字串（TEXT）：與原本 Turso 的資料、程式裡的字串比較完全相容
@@ -92,6 +92,24 @@ CREATE INDEX IF NOT EXISTS idx_listings_popular
 ALTER TABLE listings ADD COLUMN IF NOT EXISTS group_lead_id INTEGER;
 ALTER TABLE listings ADD COLUMN IF NOT EXISTS group_sellers INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE listings ADD COLUMN IF NOT EXISTS group_min_price DOUBLE PRECISION;
+
+-- 版本 5（2026-12）：first_seen_at＝第一次收錄的時間，重抓不會變。
+-- 「剛上架」原本用 scraped_at 排，但那是「最後一次抓取」，每天重抓同一批的店家會一直霸佔最前面
+ALTER TABLE listings ADD COLUMN IF NOT EXISTS first_seen_at TEXT COLLATE "C";
+UPDATE listings SET first_seen_at = scraped_at WHERE first_seen_at IS NULL;
+DROP INDEX IF EXISTS idx_listings_first_seen;
+CREATE INDEX IF NOT EXISTS idx_listings_first_seen2
+  ON listings (review_status, content_rating, first_seen_at DESC NULLS LAST, id DESC);
+
+-- 版本 5（2026-12）：訪客統計。每件商品每天一列，只記次數，不記是誰（沒有 IP、沒有 cookie）
+CREATE TABLE IF NOT EXISTS item_views (
+  listing_id INTEGER NOT NULL,
+  day TEXT COLLATE "C" NOT NULL,
+  views INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (listing_id, day)
+);
+CREATE INDEX IF NOT EXISTS idx_item_views_day ON item_views (day);
+ALTER TABLE item_views ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE schema_version ENABLE ROW LEVEL SECURITY;
 ALTER TABLE listings ENABLE ROW LEVEL SECURITY;

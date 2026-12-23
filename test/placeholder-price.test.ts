@@ -293,7 +293,7 @@ describe("lean reads for the scheduled jobs (database egress is metered)", () =>
 describe("getSeriesOverview (finder page)", () => {
   it("counts public items per series and picks a featured image first", async () => {
     const db = await freshDb();
-    const add = (o: Partial<Listing>) => upsertListing(db, makeListing({ sourceUrl: `https://e.com/s/${Math.random()}`, ...o }));
+    const add = (o: Partial<Listing>) => upsertListing(db, makeListing({ name: "某工作室 雕像", sourceUrl: `https://e.com/s/${Math.random()}`, ...o }));
     await add({ series: "海賊王", imageUrl: "https://img/op-plain.jpg" });
     await add({ series: "海賊王", imageUrl: "https://img/op-featured.jpg", isFeatured: true });
     await add({ series: "海賊王", imageUrl: null });
@@ -304,6 +304,9 @@ describe("getSeriesOverview (finder page)", () => {
     await add({ series: "海賊王", reviewStatus: "pending" });
     await add({ series: "海賊王", contentRating: "adult" });
     await add({ series: "海賊王", price: 99999, reviewStatus: "hidden" });
+    // 買不到的也不算：件數要跟點進去看到的列表一致
+    await add({ series: "海賊王", stockStatus: "sold_out" });
+    await add({ series: "七龍珠", name: "【已結單需要請洽客服】某工作室 雕像" });
 
     const overview = await getSeriesOverview(db);
     expect(overview.total).toBe(6);

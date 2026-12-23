@@ -21,6 +21,7 @@ import {
   upsertListing,
   getListingsForEnrichment,
   setPopularity,
+  getRecentViews,
   setGroups,
   approvePending,
   getPlaceholderPriceCandidates,
@@ -39,12 +40,26 @@ import {
   type ContentRating,
 } from "./matching";
 import { derivePrices, toListingPrices } from "./pricing";
-import { popularityScore } from "./popularity";
+import { isAvailable, popularityScore } from "./popularity";
 import { computeGroups } from "./grouping";
 import { extractStudio, studioKey, type StudioStat } from "./studio";
 
 // 自動放行要比人工審核頁的「信任」門檻（3 件）更嚴：這裡沒有人看圖
 const AUTO_APPROVE_MIN_CLEAN = 5;
+// 大工作室偶爾出一兩件性感系很常見（星空 655 件裡 83 件），「出過一件就永不放行」會擋住上萬件。
+// 公開紀錄夠多（40 件以上）而且性感系／18+ 佔比不到 5% 的也放行——
+// 放行的仍只限關鍵字判為「一般」的商品，名稱帶性感系／18+ 字眼的照樣不會過
+const AUTO_APPROVE_LARGE_CLEAN = 40;
+const AUTO_APPROVE_MAX_RISKY_SHARE = 0.05;
+
+export function isTrustedForAutoApproval(stat: StudioStat): boolean {
+  if (stat.approvedGeneral < AUTO_APPROVE_MIN_CLEAN) return false;
+  if (stat.risky === 0) return true;
+  return (
+    stat.approvedGeneral >= AUTO_APPROVE_LARGE_CLEAN &&
+    stat.risky / (stat.approvedGeneral + stat.risky) <= AUTO_APPROVE_MAX_RISKY_SHARE
+  );
+}
 
 const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
@@ -285,6 +300,7 @@ export async function enrichAndMatch(
     sellers.get(p.listingId)!.add(p.matchedListingId);
     sellers.get(p.matchedListingId)!.add(p.listingId);
   }
+  const recentViews = await retryOnStaleSocket(() => getRecentViews(db));
   const scoreOf = new Map<number, number>();
   const rescored = listings
     .map((l) => {
@@ -295,6 +311,7 @@ export async function enrichAndMatch(
         hasImage: l.hasImage,
         fullPrice: l.fullPrice,
         otherSellers: sellers.get(l.id)?.size ?? 0,
+        recentViews: recentViews.get(l.id) ?? 0,
       });
       scoreOf.set(l.id, popularity);
       return { id: l.id, before: l.popularity, popularity };
@@ -325,11 +342,16 @@ export async function enrichAndMatch(
       if (l.reviewStatus !== "pending" || l.ratingSource === "manual") return false;
       if (ratingOf.get(l.id) !== "general" || !l.hasImage) return false;
       const stat = studioStats.get(studioOf.get(l.id) ?? "");
-      return !!stat && stat.risky === 0 && stat.approvedGeneral >= AUTO_APPROVE_MIN_CLEAN;
+      return !!stat && isTrustedForAutoApproval(stat);
     })
     .map((l) => l.id);
-  await retryOnStaleSocket(() => approvePending(db, autoApproved));
-  const approvedNow = new Set(autoApproved);
+  // 判為 18+ 的直接進 18+ 專區（與新商品入庫時的規則一致：reviewStatusFor）。
+  // 既有商品是後來才被改判成 18+ 的話，狀態還停在待審，要在這裡補放行
+  const adultReleased = listings
+    .filter((l) => l.reviewStatus === "pending" && l.ratingSource !== "manual" && ratingOf.get(l.id) === "adult")
+    .map((l) => l.id);
+  await retryOnStaleSocket(() => approvePending(db, [...autoApproved, ...adultReleased]));
+  const approvedNow = new Set([...autoApproved, ...adultReleased]);
 
   // 同款合併：只在公開商品之間合併
   const visible = listings.filter((l) => l.reviewStatus === "approved" || approvedNow.has(l.id));
@@ -341,6 +363,7 @@ export async function enrichAndMatch(
       fullPrice: l.fullPrice,
       popularity: scoreOf.get(l.id) ?? 0,
       isFeatured: l.isFeatured,
+      available: isAvailable(l.name, l.stockStatus),
     })),
     pairs,
   );

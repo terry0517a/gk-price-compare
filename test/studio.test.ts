@@ -97,3 +97,19 @@ describe("studioReputation", () => {
     expect(studioReputation(stats, null)).toBe("unknown");
   });
 });
+
+describe("2026-12-20 fixes", () => {
+  it("does not mistake status words in other bracket styles for a studio", () => {
+    expect(extractStudio("《預購》裁決 × Cedar _再見艾倫｜進擊的巨人")).not.toBe("預購");
+    expect(extractStudio("〘 預購 〙 七龍珠 LG ｜ 人造人 17號 雕像")).toBeNull();
+    expect(extractStudio("【正版授權】正版授權 光年 1/4 風玲")).not.toBe("正版授權");
+    expect(extractStudio("【預購】星空《荷葉龍貓》裝飾畫 宮崎駿 260322")).toBe("星空");
+  });
+  it("treats suffix variants as the same studio", () => {
+    expect(studioKey("星空工作室")).toBe(studioKey("星空"));
+    expect(studioKey("星空 Studio")).toBe(studioKey("星空"));
+    expect(studioKey("H2 Studios")).toBe("h2");
+    expect(studioKey("阿喵畫社")).toBe("阿喵畫");
+    expect(studioKey("工作室")).toBe("工作室"); // 剝完不能變空
+  });
+});

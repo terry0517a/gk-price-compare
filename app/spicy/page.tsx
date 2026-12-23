@@ -27,7 +27,7 @@ export default async function SpicyPage({ searchParams }: PageProps) {
 
   return (
     <>
-      <SiteHeader />
+      <SiteHeader searchPath="/spicy" q={query.q} />
       <ContentGate
       storageKey="gk-spicy-confirmed"
       badge="性感系"

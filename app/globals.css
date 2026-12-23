@@ -295,6 +295,22 @@ body {
     box-shadow 0.12s ease;
 }
 
+.btn-fav {
+  display: inline-block;
+  background: #ffffff;
+  color: var(--ink);
+  border: 2.5px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  padding: 0.65rem 1.1rem;
+  font-size: 0.875rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.btn-fav[aria-pressed="true"] {
+  background: #ffe14d;
+}
+
 .btn-more:hover:not(:disabled) {
   transform: translate(-1px, -1px);
   box-shadow: 6px 6px 0 var(--accent);

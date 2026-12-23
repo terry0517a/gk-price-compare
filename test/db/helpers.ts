@@ -8,7 +8,7 @@ export async function freshDb(): Promise<Db> {
   shared ??= createDb(process.env.TEST_DATABASE_URL ?? "pglite:memory");
   const db = await shared;
   await db.executeMultiple(
-    "TRUNCATE listings, listing_matches, feedback, price_history, backfill_progress RESTART IDENTITY",
+    "TRUNCATE listings, listing_matches, feedback, price_history, backfill_progress, item_views RESTART IDENTITY",
   );
   return db;
 }

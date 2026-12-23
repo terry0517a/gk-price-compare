@@ -10,8 +10,9 @@ export async function GET() {
   const email = {
     configured: isEmailConfigured(),
     provider: pickProvider(), // brevo > resend > gmail
-    from: senderEmail(),
-    to: notifyTo(),
+    // 只回報有沒有設定：拿掉站台密碼後這支是公開的，不能把信箱地址露出去
+    fromSet: Boolean(senderEmail()),
+    toSet: Boolean(notifyTo()),
   };
   const adminAuthSet = Boolean(
     process.env.ADMIN_USER?.trim() && process.env.ADMIN_PASSWORD?.trim(),

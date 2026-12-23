@@ -6,7 +6,7 @@ import { upsertListing, queryListingsPage, getListingFacets, type Listing } from
 import { enrichAndMatch } from "../lib/scrape-runner";
 
 const L = (id: number, distributor: string, fullPrice: number | null, popularity = 0, extra: Partial<GroupInput> = {}): GroupInput => ({
-  id, distributor, fullPrice, popularity, contentRating: "general", isFeatured: false, ...extra,
+  id, distributor, fullPrice, popularity, contentRating: "general", isFeatured: false, available: true, ...extra,
 });
 const pair = (a: number, b: number, score: number) => ({ listingId: a, matchedListingId: b, score });
 
@@ -44,6 +44,18 @@ describe("computeGroups", () => {
     // 全款未知的一方可以合併，但最低價只看已知的
     const unknown = computeGroups([L(1, "a", null, 9), L(2, "b", 2000, 5)], [pair(1, 2, 0.95)]);
     expect(unknown.get(1)).toEqual({ leadId: 1, sellers: 2, minPrice: 2000 });
+  });
+
+  it("prefers a buyable lead, and counts sellers and lowest price over buyable members only", () => {
+    const groups = computeGroups(
+      [L(1, "a", 900, 99, { available: false }), L(2, "b", 1000, 1), L(3, "c", 1100, 0)],
+      [pair(1, 2, 0.95), pair(2, 3, 0.95), pair(1, 3, 0.95)],
+    );
+    expect(groups.get(2)).toEqual({ leadId: 2, sellers: 2, minPrice: 1000 });
+    expect(groups.get(1)?.leadId).toBe(2);
+    // 整組都買不到：退回算全部
+    const gone = computeGroups([L(1, "a", 900, 9, { available: false }), L(2, "b", 800, 1, { available: false })], [pair(1, 2, 0.95)]);
+    expect(gone.get(1)).toEqual({ leadId: 1, sellers: 2, minPrice: 800 });
   });
 
   it("featured items lead their group", () => {

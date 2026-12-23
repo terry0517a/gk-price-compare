@@ -29,7 +29,9 @@ jobs:
       - name: Run backfill batch
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          INPUT_DISTRIBUTOR: ${{ inputs.distributor }}
+          INPUT_BATCH: ${{ inputs.batch || '250' }}
         run: |
           ARGS=""
-          if [ -n "${{ inputs.distributor }}" ]; then ARGS="--distributor=${{ inputs.distributor }}"; fi
-          npx tsx scripts/backfill-catalog.ts $ARGS --batch=${{ inputs.batch || '250' }}
+          if [ -n "$INPUT_DISTRIBUTOR" ]; then ARGS="--distributor=$INPUT_DISTRIBUTOR"; fi
+          npx tsx scripts/backfill-catalog.ts $ARGS "--batch=$INPUT_BATCH"

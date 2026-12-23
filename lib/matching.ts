@@ -105,6 +105,7 @@ const SUGGESTIVE_KEYWORDS = [
   "泳裝", "性感", "兔女", "內衣", "比基尼", "出浴", "濕身",
   "誘惑", "魅惑", "黑絲", "hot girls", "女僕", "蕾絲", "吊帶襪",
   "透視", "死庫水", "洗澡", "沐浴", "泡湯", "睡衣", "浴巾", "懷孕",
+  "素體", "爆衣",
 ];
 
 export function normalizeName(name: string): string {

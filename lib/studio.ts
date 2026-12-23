@@ -1,4 +1,5 @@
 import { detectSeries } from "./matching";
+import { displayName } from "./display-name";
 
 // 工作室信譽制：GK 商品名幾乎都帶工作室，而工作室的內容風格高度一致。
 // 把「人工看過的結果」累積成工作室層級的判斷，之後同工作室的新商品就能自動放行，
@@ -22,6 +23,16 @@ const NOT_STUDIO = new Set([
   "贈品",
   "現貨區",
   "預購區",
+  // 2026-12-20：《預購》、〘 預購 〙 這類括號沒被剝掉時，「預購」「正版授權」曾被當成工作室（擋住約 3,800 件）
+  "預購",
+  "現貨",
+  "代購",
+  "正版授權",
+  "正版",
+  "授權",
+  "限量預購",
+  "GK預購",
+  "PVC預購",
 ]);
 
 // 商品名四種寫法（依可靠度排序）：
@@ -34,7 +45,8 @@ export function extractStudio(name: string): string | null {
   if (bracket) return clean(bracket[1]);
 
   // 去掉【…】前綴、開頭的 (含運)(現貨) 等附註、結尾行銷詞後再找工作室
-  const body = name
+  // displayName 先剝掉各家開頭的狀態括號（【…】〘…〙《預購》）與結尾日期碼
+  const body = displayName(name)
     .replace(/【[^】]*】/g, " ")
     .replace(TRAILING_NOISE, "")
     .replace(/^[\s]*(?:[(（][^)）]{0,10}[)）][\s]*)+/, "")
@@ -65,8 +77,11 @@ function clean(raw: string): string {
 }
 
 // 同一家工作室常被寫成不同大小寫／空白；比對與歸戶一律用這個鍵
+// 「星空」「星空工作室」「星空 Studio」是同一家：去掉結尾的 工作室／studio(s)／社 再比
 export function studioKey(raw: string): string {
-  return raw.trim().replace(/\s+/g, " ").toLowerCase();
+  const key = raw.trim().replace(/\s+/g, " ").toLowerCase();
+  const base = key.replace(/[\s-]*(工作室|studios?|社)$/, "").trim();
+  return base.length >= 2 ? base : key;
 }
 
 export interface StudioStat {

@@ -12,6 +12,9 @@ import { RATING_RANK } from "@/lib/matching";
 import { classifyPayment, priceComparison } from "@/lib/pricing";
 import { displayName } from "@/lib/display-name";
 import PriceTag from "../../price-tag";
+import FavoriteButton from "../../favorite-button";
+import ViewBeacon from "./view-beacon";
+import BackLink from "./back-link";
 import ContentGate from "../../content-gate";
 import SiteHeader from "../../site-header";
 import SiteFooter from "../../site-footer";
@@ -34,6 +37,12 @@ interface PageProps {
   params: Promise<{ id: string }>;
 }
 
+export async function generateMetadata({ params }: PageProps) {
+  const { id } = await params;
+  const listing = await loadPublicListing(id);
+  return listing ? { title: `${displayName(listing.name)}｜GK 比價` } : {};
+}
+
 export default async function ItemPage({ params }: PageProps) {
   const { id } = await params;
   // 存在性與待審判斷在 layout.tsx 已做過（同一請求內 cache 共用，不會重查）
@@ -50,7 +59,9 @@ export default async function ItemPage({ params }: PageProps) {
   );
   // 只比全款：只標訂金（全款未知）的同款不列入，本商品全款未知時也不標「最低價」
   const { comparable, lowest } = priceComparison(listing, matches);
-  const depositOnlyMatches = matches.length - comparable.length;
+  // 沒有全款可比的同款也要列出連結（不比價）：同款合併後，這是訪客找到那幾家的唯一入口
+  const comparableIds = new Set(comparable.map((m) => m.id));
+  const uncompared = matches.filter((m) => !comparableIds.has(m.id));
 
   const backHref =
     listing.contentRating === "adult"
@@ -63,9 +74,7 @@ export default async function ItemPage({ params }: PageProps) {
     <>
       <SiteHeader />
       <main className="mx-auto max-w-7xl px-4 pb-12 sm:px-6 lg:px-10">
-        <Link href={backHref} className="mt-6 inline-block text-xs text-sky-400 hover:text-sky-300">
-          ← 返回列表
-        </Link>
+        <BackLink fallback={backHref} />
 
         <section className="glass mt-4 grid gap-6 rounded-xl p-5 sm:grid-cols-2 sm:p-6">
           <div className="relative aspect-square overflow-hidden rounded-lg card-photo">
@@ -104,6 +113,7 @@ export default async function ItemPage({ params }: PageProps) {
             </h1>
 
             <PriceTag listing={listing} size="lg" className="mt-4" />
+            <ViewBeacon id={listing.id} />
             <p className="mt-1 text-[11px] text-slate-600">更新於 {formatTime(listing.scrapedAt)}</p>
 
             <a
@@ -114,6 +124,7 @@ export default async function ItemPage({ params }: PageProps) {
             >
               前往 {distributorLabel(listing.distributor)} 購買 ↗
             </a>
+            <FavoriteButton id={listing.id} className="mt-3 sm:ml-3 sm:mt-6" />
           </div>
         </section>
 
@@ -163,7 +174,7 @@ export default async function ItemPage({ params }: PageProps) {
           <h2 className="text-sm font-medium text-slate-300">其他代理商的可能同款</h2>
           <div className="scan-divider mt-2 mb-5" />
 
-          {comparable.length === 0 ? (
+          {matches.length === 0 ? (
             <p className="text-sm text-slate-500">
               其他代理商暫無同款（配對為自動比對，可能有遺漏）。
             </p>
@@ -182,7 +193,7 @@ export default async function ItemPage({ params }: PageProps) {
                       )}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm text-slate-200">{displayName(m.name)}</p>
+                      <p className="line-clamp-2 text-sm text-slate-200 sm:line-clamp-1">{displayName(m.name)}</p>
                       <p className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
                         <span className="text-slate-400">{distributorLabel(m.distributor)}</span>
                         <span className={`${STOCK_STYLES[m.stockStatus]}`}>
@@ -203,10 +214,34 @@ export default async function ItemPage({ params }: PageProps) {
               ))}
             </ul>
           )}
-          {depositOnlyMatches > 0 && (
-            <p className="mt-3 text-[11px] text-slate-500">
-              另有 {depositOnlyMatches} 件同款沒有可比較的全款價（只標訂金或尚未確認），未列出。
-            </p>
+          {uncompared.length > 0 && (
+            <>
+              <p className="mb-2 mt-5 text-[11px] text-slate-500">
+                以下 {uncompared.length} 件沒有可比較的全款價（只標訂金或尚未確認），不列入比價：
+              </p>
+              <ul className="space-y-2.5">
+                {uncompared.map((m) => (
+                  <li key={m.id}>
+                    <Link href={`/item/${m.id}`} className="glass glass-hover flex items-center gap-4 rounded-lg p-3">
+                      <div className="h-12 w-12 shrink-0 overflow-hidden rounded card-photo">
+                        {m.imageUrl && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={m.imageUrl} alt={displayName(m.name)} loading="lazy" className="h-full w-full object-cover" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="line-clamp-2 text-sm text-slate-200 sm:line-clamp-1">{displayName(m.name)}</p>
+                        <p className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                          <span className="text-slate-400">{distributorLabel(m.distributor)}</span>
+                          <span className={`${STOCK_STYLES[m.stockStatus]}`}>{STOCK_LABELS[m.stockStatus]}</span>
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-xs text-slate-500">看詳情 →</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
           <p className="mt-4 text-[11px] leading-relaxed text-slate-600">
             價格一律以全款比較，訂金不列入比價。「可能同款」由程式比對商品名稱自動產生，僅供參考，下單前請以代理商頁面為準。

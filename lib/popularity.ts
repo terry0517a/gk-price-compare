@@ -22,6 +22,11 @@ const ACCESSORY = /裝飾畫|掛畫|冰箱貼|檯曆|桌曆|海報|展示盒|防
 export const UNAVAILABLE_PATTERN = "結單|售罄|絕版|截單|代購請聊聊|受鑿|售完";
 const UNAVAILABLE = new RegExp(UNAVAILABLE_PATTERN);
 
+// 與資料庫的 AVAILABLE_ONLY 條件一致
+export function isAvailable(name: string, stockStatus: StockStatus): boolean {
+  return stockStatus !== "sold_out" && !UNAVAILABLE.test(name);
+}
+
 export interface PopularityInput {
   name: string;
   series: string | null;
@@ -30,6 +35,8 @@ export interface PopularityInput {
   fullPrice: number | null;
   // 有幾家「其他」代理商也在賣同一件
   otherSellers: number;
+  // 最近 30 天訪客實際點進商品頁的次數（沒有統計時當 0）
+  recentViews?: number;
 }
 
 export function popularityScore(l: PopularityInput): number {
@@ -51,6 +58,9 @@ export function popularityScore(l: PopularityInput): number {
   else if (l.fullPrice >= 8000) score += 22;
   else if (l.fullPrice >= 3000) score += 12;
   else if (l.fullPrice < 800) score -= 15;
+
+  // 真實點擊：每次 +4、上限 +80。上限讓單一商品被刷也蓋不過精選與其他條件太多
+  score += Math.min((l.recentViews ?? 0) * 4, 80);
 
   if (!l.hasImage) score -= 200;
   if (l.stockStatus === "in_stock") score += 15;

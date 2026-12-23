@@ -12,6 +12,8 @@ import {
   setManualRating,
   setFeatured,
   insertFeedback,
+  submitFeedback,
+  FEEDBACK_MAX_PER_WINDOW,
   listFeedback,
   getComparablePairs,
   getListingsSummary,
@@ -416,6 +418,20 @@ describe("db client", () => {
       expect(row.contentRating).toBe("adult");
       expect(row.ratingSource).toBe("manual");
     }
+  });
+
+  it("throttles floods and ignores duplicate feedback", async () => {
+    const now = new Date("2026-12-20T10:00:00.000Z");
+    expect(await submitFeedback(db, "價格錯了", null, "issue", now)).toBe("saved");
+    expect(await submitFeedback(db, "價格錯了", null, "issue", now)).toBe("duplicate");
+    for (let i = 0; i < FEEDBACK_MAX_PER_WINDOW - 1; i++) {
+      expect(await submitFeedback(db, `灌水 ${i}`, null, "issue", now)).toBe("saved");
+    }
+    expect(await submitFeedback(db, "再一則", null, "issue", now)).toBe("throttled");
+    // 過了時間窗就恢復
+    const later = new Date(now.getTime() + 11 * 60 * 1000);
+    expect(await submitFeedback(db, "再一則", null, "issue", later)).toBe("saved");
+    expect(await listFeedback(db)).toHaveLength(FEEDBACK_MAX_PER_WINDOW + 1);
   });
 
   it("stores and lists feedback newest-first with categories", async () => {

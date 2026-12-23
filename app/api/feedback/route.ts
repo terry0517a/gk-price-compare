@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDb, insertFeedback, type FeedbackCategory } from "@/lib/db/client";
+import { getDb, submitFeedback, type FeedbackCategory } from "@/lib/db/client";
 import { sendFeedbackNotification, isEmailAddress } from "@/lib/email";
 
 export const dynamic = "force-dynamic";
@@ -8,7 +8,7 @@ const MAX_MESSAGE = 2000;
 const MAX_CONTACT = 200;
 
 export async function POST(request: NextRequest) {
-  let body: { message?: unknown; contact?: unknown; category?: unknown };
+  let body: { message?: unknown; contact?: unknown; category?: unknown; website?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -20,6 +20,10 @@ export async function POST(request: NextRequest) {
   const category: FeedbackCategory =
     body.category === "partnership" ? "partnership" : "issue";
 
+  // 蜜罐欄位：真人看不到也不會填，自動灌水程式會填。假裝成功，不存也不寄
+  if (typeof body.website === "string" && body.website.trim() !== "") {
+    return NextResponse.json({ ok: true });
+  }
   if (!message) {
     return NextResponse.json({ error: "請填寫內容" }, { status: 400 });
   }
@@ -32,7 +36,12 @@ export async function POST(request: NextRequest) {
   }
 
   const db = await getDb();
-  await insertFeedback(db, message, contact || null, category);
+  const result = await submitFeedback(db, message, contact || null, category);
+  if (result === "throttled") {
+    return NextResponse.json({ error: "目前回報較多，請幾分鐘後再試" }, { status: 429 });
+  }
+  // 同一段內容一天內已收過：當作成功，但不重複存、不重複寄信
+  if (result === "duplicate") return NextResponse.json({ ok: true });
   // 寄信「不可」await：Render 免費方案封鎖 SMTP 會讓連線無限卡住，
   // 曾把這支 API 拖到逾時（使用者看到送出失敗，但資料其實已存）。
   // 回報已入庫＝成功，通知是盡力而為。

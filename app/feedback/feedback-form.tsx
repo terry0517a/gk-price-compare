@@ -9,6 +9,8 @@ export default function FeedbackForm({
 }) {
   const [message, setMessage] = useState("");
   const [contact, setContact] = useState("");
+  const [website, setWebsite] = useState("");
+  const [errorText, setErrorText] = useState("");
   const [category, setCategory] = useState<"issue" | "partnership">(initialCategory);
   const [status, setStatus] = useState<"idle" | "sending" | "done" | "error">("idle");
 
@@ -19,9 +21,14 @@ export default function FeedbackForm({
       const res = await fetch("/api/feedback", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message, contact, category }),
+        body: JSON.stringify({ message, contact, category, website }),
       });
-      if (!res.ok) throw new Error();
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        setErrorText(data?.error ?? "");
+        throw new Error();
+      }
+      setErrorText("");
       setStatus("done");
       setMessage("");
       setContact("");
@@ -55,6 +62,17 @@ export default function FeedbackForm({
 
   return (
     <div className="glass rounded-xl p-5 sm:p-6">
+      {/* 蜜罐：畫面上看不到、鍵盤也跳不進來，只有自動灌水程式會填 */}
+      <input
+        type="text"
+        name="website"
+        value={website}
+        onChange={(e) => setWebsite(e.target.value)}
+        tabIndex={-1}
+        autoComplete="off"
+        aria-hidden="true"
+        className="absolute -left-[9999px] h-0 w-0 opacity-0"
+      />
       {/* 分類切換：問題回報／合作邀約（後台以不同格式顯示） */}
       <div className="mb-5 grid grid-cols-2 gap-2">
         {(
@@ -116,7 +134,7 @@ export default function FeedbackForm({
       />
 
       {status === "error" && (
-        <p className="mt-3 text-sm text-red-400">送出失敗，請再試一次或直接來信。</p>
+        <p className="mt-3 text-sm text-red-400">{errorText || "送出失敗，請再試一次或直接來信。"}</p>
       )}
 
       <button

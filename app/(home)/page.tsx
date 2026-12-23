@@ -89,7 +89,7 @@ export default async function HomePage({ searchParams }: PageProps) {
   return (
     // 背景層掛在整頁的外框上，才會橫跨整個視窗（原本掛在 1280 的欄位內，寬螢幕右側會被切齊）
     <div className="relative">
-      <SiteHeader />
+      <SiteHeader q={query.q} />
     <main className={`relative mx-auto ${PAGE_WIDTH} ${PAGE_GUTTER} pb-12`}>
 
       {/* 精簡 hero */}
@@ -98,7 +98,7 @@ export default async function HomePage({ searchParams }: PageProps) {
           同一隻公仔，哪一家最便宜？
         </h1>
         <p className="mt-2 text-xs text-slate-500">
-          幫你比 {Object.keys(DISTRIBUTOR_INFO).length} 家代理商、{facets.total.toLocaleString()} 件商品的全款價 · {lastUpdated} 更新
+          收錄 {Object.keys(DISTRIBUTOR_INFO).length} 家代理商、{facets.total.toLocaleString()} 件商品（含已售完） · {lastUpdated} 更新
         </p>
 
         {/* 作品快速入口 */}

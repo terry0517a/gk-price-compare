@@ -7,7 +7,7 @@ import { STOCK_LABELS } from "./stock-ui";
 
 export const PAGE_SIZE = 24;
 // 再往後翻已無實際意義，也避免有人用超大 offset 讓資料庫空轉
-const MAX_OFFSET = 10000;
+export const MAX_OFFSET = 10000;
 const MAX_Q_LENGTH = 100;
 
 type Params = Record<string, string | string[] | undefined>;

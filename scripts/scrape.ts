@@ -29,6 +29,12 @@ async function main() {
     `Done. ${summary.success} succeeded, ${summary.failed} failed, ${summary.skipped} skipped (補款賣場).`,
   );
   // 一筆都沒存進去卻有失敗：讓 GitHub Actions 亮紅燈，不再假裝成功
+  // 整理步驟（分級、同款配對、分組、熱門分數、自動放行）失敗要讓排程亮紅燈，
+  // 否則這些資料會悄悄停止更新而沒人知道
+  if (summary.enrichment && "error" in summary.enrichment) {
+    console.error("抓取後的整理步驟失敗：", summary.enrichment.error);
+    process.exit(1);
+  }
   if (summary.success === 0 && summary.failed > 0) {
     console.error("本次抓取沒有任何一筆成功寫入，以失敗結束。");
     process.exit(1);

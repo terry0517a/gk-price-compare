@@ -16,6 +16,8 @@ export interface GroupInput {
   fullPrice: number | null;
   popularity: number;
   isFeatured: boolean;
+  // 還買得到（不是售完／結單）
+  available: boolean;
 }
 
 export interface GroupResult {
@@ -43,10 +45,14 @@ export function computeGroups(
     link(p.matchedListingId, p.listingId, p.score);
   }
 
-  // 最值得顯示的先當代表：精選 → 熱門分數 → 編號
+  // 最值得顯示的先當代表：精選 → 還買得到 → 熱門分數 → 編號。
+  // 買得到的排前面很重要：列表預設隱藏買不到的商品，代表若已售完，整組（含還有貨的那家）都會消失
   const order = [...listings].sort(
     (a, b) =>
-      Number(b.isFeatured) - Number(a.isFeatured) || b.popularity - a.popularity || a.id - b.id,
+      Number(b.isFeatured) - Number(a.isFeatured) ||
+      Number(b.available) - Number(a.available) ||
+      b.popularity - a.popularity ||
+      a.id - b.id,
   );
   const result = new Map<number, GroupResult>();
   for (const lead of order) {
@@ -66,10 +72,13 @@ export function computeGroups(
       members.push(other);
       taken.add(other.distributor);
     }
-    const prices = members.flatMap((m) => (m.fullPrice === null ? [] : [m.fullPrice]));
+    // 「N 家在賣、最低多少」只算還買得到的；整組都買不到時才退回算全部
+    const buyable = members.filter((m) => m.available);
+    const counted = buyable.length > 0 ? buyable : members;
+    const prices = counted.flatMap((m) => (m.fullPrice === null ? [] : [m.fullPrice]));
     const minPrice = prices.length ? Math.min(...prices) : null;
     for (const m of members) {
-      result.set(m.id, { leadId: lead.id, sellers: m === lead ? members.length : 1, minPrice: m === lead ? minPrice : null });
+      result.set(m.id, { leadId: lead.id, sellers: m === lead ? counted.length : 1, minPrice: m === lead ? minPrice : null });
     }
   }
   return result;
