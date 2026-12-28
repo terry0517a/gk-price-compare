@@ -281,7 +281,7 @@ describe("lean reads for the scheduled jobs (database egress is metered)", () =>
     expect(rows).toHaveLength(2);
     expect(Object.keys(rows[0]).sort()).toEqual([
       "contentRating", "distributor", "fullPrice", "groupLeadId", "groupMinPrice", "groupSellers", "hasImage", "id",
-      "isFeatured", "name", "popularity", "ratingSource", "reviewStatus", "series", "stockStatus",
+      "imageRating", "isFeatured", "name", "popularity", "ratingSource", "reviewStatus", "series", "stockStatus",
     ]);
     expect(rows[0].series).toBe("七龍珠");
     expect(rows[1]).toMatchObject({ contentRating: "adult", ratingSource: "manual" });

@@ -77,7 +77,7 @@ describe("displayName", () => {
   });
 });
 
-describe("listing page: merged cards, unavailable hidden by default, studio auto-approval", () => {
+describe("listing page: merged cards, unavailable hidden by default, image-reviewed approval", () => {
   const make = (o: Partial<Listing>): Listing => ({
     distributor: "toystation", name: "商品", price: 5000, fullPrice: 5000, depositPrice: null,
     currency: "TWD", stockStatus: "preorder", sourceUrl: `https://e.com/${Math.random()}`,
@@ -109,27 +109,5 @@ describe("listing page: merged cards, unavailable hidden by default, studio auto
 
     // 作品件數與預設列表一致：同款只算一次、買不到的不算
     expect((await getListingFacets(db, "general")).series).toEqual([["七龍珠", 1]]);
-  });
-
-  it("auto-approves pending general items from studios with a clean public record only", async () => {
-    const db = await freshDb();
-    for (let i = 0; i < 5; i++) await upsertListing(db, make({ name: `乾淨工作室 海賊王 角色${i} 雕像` }));
-    await upsertListing(db, make({ name: "乾淨工作室 海賊王 新角色 雕像", reviewStatus: "pending" }));
-    await upsertListing(db, make({ name: "乾淨工作室 海賊王 沒有圖 雕像", reviewStatus: "pending", imageUrl: null }));
-    for (let i = 0; i < 5; i++) await upsertListing(db, make({ name: `出事工作室 火影忍者 角色${i} 雕像` }));
-    await upsertListing(db, make({ name: "出事工作室 火影忍者 可脫 雕像", contentRating: "adult" }));
-    await upsertListing(db, make({ name: "出事工作室 火影忍者 新角色 雕像", reviewStatus: "pending" }));
-    for (let i = 0; i < 4; i++) await upsertListing(db, make({ name: `資歷不足工作室 死神 角色${i} 雕像` }));
-    await upsertListing(db, make({ name: "資歷不足工作室 死神 新角色 雕像", reviewStatus: "pending" }));
-
-    const result = await enrichAndMatch(db);
-    expect(result.autoApproved).toBe(1);
-    const rows = await db.execute("SELECT name, review_status FROM listings WHERE name LIKE '%新角色%' OR name LIKE '%沒有圖%' ORDER BY name");
-    expect(Object.fromEntries(rows.rows.map((r) => [String(r.name).split(" ")[0] + (String(r.name).includes("沒有圖") ? "-無圖" : ""), r.review_status]))).toEqual({
-      "乾淨工作室": "approved",
-      "乾淨工作室-無圖": "pending",
-      "出事工作室": "pending",
-      "資歷不足工作室": "pending",
-    });
   });
 });

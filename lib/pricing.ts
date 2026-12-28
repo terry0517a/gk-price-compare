@@ -182,3 +182,15 @@ export function priceDisplay(listing: {
   }
   return { kind: "unknown", amount: listing.price, from: false, deposit: null };
 }
+
+// 顯示用的「幾個版本」：同一款的訂金與全款只算一款，尾款／補運費那種付款用的項目不算。
+// 只剩一款時回傳 0（不必顯示「1 個版本」）
+export function versionCount(variants: { label: string }[] | null | undefined): number {
+  if (!variants) return 0;
+  const styles = new Set<string>();
+  for (const v of variants) {
+    if (classifyPayment(v.label) === "balance") continue;
+    styles.add(variantGroup(v.label));
+  }
+  return styles.size >= 2 ? styles.size : 0;
+}

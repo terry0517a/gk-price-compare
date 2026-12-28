@@ -13,7 +13,7 @@ const MAX_Q_LENGTH = 100;
 type Params = Record<string, string | string[] | undefined>;
 
 const PUBLIC_RATINGS: ContentRating[] = ["general", "suggestive", "adult"];
-const SORTS: ListingSort[] = ["popular", "newest"];
+const SORTS: ListingSort[] = ["popular", "newest", "price_asc", "price_desc"];
 
 function first(value: string | string[] | undefined): string {
   return (Array.isArray(value) ? value[0] : value) ?? "";

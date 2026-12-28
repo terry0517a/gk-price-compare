@@ -1,4 +1,5 @@
 import Link from "next/link";
+import ScrollRow from "../scroll-row";
 import { getDb, queryListingsPage, type ListingSummary } from "@/lib/db/client";
 import {
   getCachedComparablePairs,
@@ -17,7 +18,7 @@ import SiteFooter from "../site-footer";
 export const dynamic = "force-dynamic";
 
 
-function MiniCard({ listing, index }: { listing: ListingSummary; index: number }) {
+function MiniCard({ listing }: { listing: ListingSummary; index?: number }) {
   return (
     <Link
       href={`/item/${listing.id}`}
@@ -127,11 +128,11 @@ export default async function HomePage({ searchParams }: PageProps) {
           {featured.length > 0 && (
             <section className="mb-9">
               <SectionHead title="站長推薦" />
-              <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1.5">
+              <ScrollRow label="站長推薦">
                 {featured.map((l, i) => (
                   <MiniCard key={l.id} listing={l} index={i} />
                 ))}
-              </div>
+              </ScrollRow>
             </section>
           )}
 
@@ -177,11 +178,11 @@ export default async function HomePage({ searchParams }: PageProps) {
 
           <section className="mb-9">
             <SectionHead title="剛上架" />
-            <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1.5">
+            <ScrollRow label="剛上架">
               {newest.map((l, i) => (
                 <MiniCard key={l.id} listing={l} index={i} />
               ))}
-            </div>
+            </ScrollRow>
           </section>
         </>
       )}

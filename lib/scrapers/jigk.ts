@@ -49,12 +49,34 @@ function extractDescriptionVariants(text: string | null): ProductVariant[] | nul
   ]);
 }
 
+// 頁面上的大標題。吉Toys 約三分之一的商品，JSON-LD 的 name 填的是一串逗號分隔的搜尋標籤
+// （「火影忍者,正版授權,X1art,鳴人」），真正的品名只在 <h1> 裡
+function extractHeading(html: string): string | null {
+  const m = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/);
+  if (!m) return null;
+  const text = m[1]
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text.length >= 4 ? text : null;
+}
+
 export function parseProductPage(html: string): ScrapedProduct {
-  const data = findProductJsonLd(html);
-  if (!data) throw new Error("Could not find Product JSON-LD on page");
+  const ld = findProductJsonLd(html);
+  if (!ld) throw new Error("Could not find Product JSON-LD on page");
+  const data = { ...ld, name: extractHeading(html) ?? ld.name };
 
   let stockStatus: ScrapedProduct["stockStatus"];
-  if (data.name.includes("預購") || data.name.includes("預定")) {
+  if (data.name.includes("售罄") || data.name.includes("已結單")) {
+    // 標題寫明「售罄展示」的，JSON-LD 常常還是標成有貨
+    stockStatus = "sold_out";
+  } else if (data.name.includes("預購") || data.name.includes("預定")) {
     stockStatus = "preorder";
   } else if (data.availability.includes("OutOfStock")) {
     stockStatus = "sold_out";

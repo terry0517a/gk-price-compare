@@ -1,0 +1,44 @@
+# 看圖審核：獨立於爬蟲的審核程式（scripts/review-images.ts）。
+# 爬蟲只負責把商品抓進來（新商品一律待審）；這支把還沒看過圖的商品交給開源模型判定分級並放行。
+# 模型在 GitHub 的機器上用 CPU 跑，不需要任何付費服務。
+name: Image review
+
+on:
+  # 每日抓取、目錄補抓跑完就接著審，新商品當天就會公開
+  workflow_run:
+    workflows: ["Daily scrape", "Catalog backfill"]
+    types: [completed]
+  # 另外每天固定跑一次，消化積壓（例如店家換圖、前一次沒跑完）
+  schedule:
+    - cron: "0 20 * * *"   # UTC 20:00 ＝ 台北 04:00
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "最多審幾件（預設 12000）"
+        required: false
+
+# 同一時間只跑一個：兩個同時跑會重複看同一批圖
+concurrency:
+  group: image-review
+  cancel-in-progress: false
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      # 模型約 380MB：快取起來，不必每次重新下載
+      - uses: actions/cache@v4
+        with:
+          path: .cache/image-review
+          key: image-review-wd-vit-tagger-v3
+      - name: Review product images and publish the results
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          INPUT_LIMIT: ${{ inputs.limit || '12000' }}
+        run: npx tsx scripts/review-images.ts "--limit=$INPUT_LIMIT" --minutes=300

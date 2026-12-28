@@ -4,6 +4,8 @@ import { PLACEHOLDER_PRICES, type ProductVariant } from "../scrapers/types";
 import { wrapConnection, type Db } from "./driver";
 import { connectPostgres } from "./postgres";
 import { SCHEMA_SQL, SCHEMA_VERSION } from "./schema";
+import { stricterRatingSql } from "../image-review";
+import { displayName } from "../display-name";
 
 export type { Db } from "./driver";
 
@@ -230,9 +232,10 @@ export async function upsertListing(database: Db, listing: Listing): Promise<voi
             full_price = excluded.full_price,
             deposit_price = excluded.deposit_price,
             price_parsed_at = excluded.price_parsed_at,
+            -- 非人工分級：名稱關鍵字與看圖結果取較嚴格者（重抓不會把看圖升級的分級降回去）
             content_rating = CASE WHEN listings.rating_source = 'manual'
                                   THEN listings.content_rating
-                                  ELSE excluded.content_rating END,
+                                  ELSE ${stricterRatingSql("excluded.content_rating", "listings.image_rating")} END,
             rating_source = CASE WHEN listings.rating_source = 'manual'
                                  THEN 'manual'
                                  ELSE excluded.rating_source END,
@@ -291,6 +294,8 @@ export interface EnrichmentRow {
   groupLeadId: number | null;
   groupSellers: number;
   groupMinPrice: number | null;
+  // 看圖審核的結果；NULL＝還沒看過（或沒有圖）
+  imageRating: ContentRating | null;
 }
 
 // 判斷作品／分級、計算同款配對與熱門分數所需的欄位
@@ -301,7 +306,7 @@ export async function getListingsForEnrichment(database: Db): Promise<Enrichment
             (image_url IS NOT NULL) AS "hasImage", full_price AS "fullPrice", popularity,
             review_status AS "reviewStatus", is_featured AS "isFeatured",
             group_lead_id AS "groupLeadId", group_sellers AS "groupSellers",
-            group_min_price AS "groupMinPrice"
+            group_min_price AS "groupMinPrice", image_rating AS "imageRating"
      FROM listings ORDER BY id`,
   );
   return result.rows.map((row) => ({
@@ -320,6 +325,7 @@ export async function getListingsForEnrichment(database: Db): Promise<Enrichment
     groupLeadId: row.groupLeadId === null || row.groupLeadId === undefined ? null : Number(row.groupLeadId),
     groupSellers: Number(row.groupSellers ?? 1),
     groupMinPrice: row.groupMinPrice === null || row.groupMinPrice === undefined ? null : Number(row.groupMinPrice),
+    imageRating: row.imageRating ? (String(row.imageRating) as ContentRating) : null,
   }));
 }
 
@@ -450,7 +456,7 @@ function popularOrder(): { sql: string; args: string[] } {
   return { sql: "is_featured DESC, popularity DESC, id DESC", args: [] };
 }
 
-export type ListingSort = "popular" | "newest";
+export type ListingSort = "popular" | "newest" | "price_asc" | "price_desc";
 
 export interface ListingsQuery {
   contentRating: ContentRating;
@@ -518,10 +524,16 @@ export async function queryListingsPage(
     whereArgs.push(query.series);
   }
   const whereSql = where.join(" AND ");
+  // 價格排序只用全款價（同款合併的卡片用整組最低全款）：只知道訂金的商品價格不能比，一律排最後
+  const fullPriceSql = "COALESCE(group_min_price, full_price)";
   const order =
     query.sort === "newest"
       ? { sql: "first_seen_at DESC NULLS LAST, id DESC", args: [] as string[] }
-      : popularOrder();
+      : query.sort === "price_asc"
+        ? { sql: `${fullPriceSql} ASC NULLS LAST, id DESC`, args: [] as string[] }
+        : query.sort === "price_desc"
+          ? { sql: `${fullPriceSql} DESC NULLS LAST, id DESC`, args: [] as string[] }
+          : popularOrder();
 
   const pageStatement = {
     sql: `SELECT ${SUMMARY_COLUMNS} FROM listings WHERE ${whereSql}
@@ -616,6 +628,16 @@ export interface HomeSections {
 }
 
 const HOME_SECTION_SIZE = 12;
+
+// 名稱拆成詞、排序後當成鍵：「A X B 正版授權」與「B A 正版授權」視為同一件
+function wordSetKey(name: string): string {
+  return displayName(name)
+    .toLowerCase()
+    .split(/[\s｜|,，、×]+|\sx\s/)
+    .filter((w) => w && w !== "x")
+    .sort()
+    .join(" ");
+}
 const BACKDROP_COUNT = 2;
 
 export async function getHomeSections(
@@ -627,8 +649,9 @@ export async function getHomeSections(
   const [featured, newest, ...candidates] = await database.batch(
     [
       {
-        sql: `SELECT ${SUMMARY_COLUMNS} FROM listings WHERE ${visible} AND is_featured = 1
-              ORDER BY ${order.sql} LIMIT ${HOME_SECTION_SIZE}`,
+        // 多取一倍：下面要去掉重複的同一件商品
+        sql: `SELECT ${SUMMARY_COLUMNS} FROM listings WHERE ${visible} AND is_featured = 1 AND ${LEAD_ONLY}
+              ORDER BY ${order.sql} LIMIT ${HOME_SECTION_SIZE * 2}`,
         args: order.args,
       },
       {
@@ -657,8 +680,34 @@ export async function getHomeSections(
     if (backdropImages.length === BACKDROP_COUNT) break;
   }
 
+  // 站長推薦不要同一件商品出現兩次：同店重複上架（名稱用字相同、順序不同）或已配對成同款的只留排前面的
+  const featuredAll = featured.rows.map(rowToSummary);
+  const featuredIds = featuredAll.map((l) => l.id);
+  const matched = new Set<string>();
+  if (featuredIds.length > 1) {
+    const marks = featuredIds.map(() => "?").join(", ");
+    const pairs = await database.execute({
+      sql: `SELECT listing_id AS a, matched_listing_id AS b FROM listing_matches
+            WHERE listing_id IN (${marks}) AND matched_listing_id IN (${marks})`,
+      args: [...featuredIds, ...featuredIds],
+    });
+    for (const row of pairs.rows) {
+      matched.add(`${row.a}-${row.b}`);
+      matched.add(`${row.b}-${row.a}`);
+    }
+  }
+  const kept: ListingSummary[] = [];
+  const seenNames = new Set<string>();
+  for (const l of featuredAll) {
+    const nameKey = wordSetKey(l.name);
+    if (seenNames.has(nameKey) || kept.some((k) => matched.has(`${k.id}-${l.id}`))) continue;
+    seenNames.add(nameKey);
+    kept.push(l);
+    if (kept.length === HOME_SECTION_SIZE) break;
+  }
+
   return {
-    featured: featured.rows.map(rowToSummary),
+    featured: kept,
     newest: newest.rows.map(rowToSummary),
     backdropImages,
   };
@@ -1211,4 +1260,98 @@ export async function getListingCounts(database: Db): Promise<Map<string, Listin
       },
     ]),
   );
+}
+
+// ── 看圖審核（scripts/review-images.ts）──────────────────────────────
+
+export interface ImageReviewTarget {
+  id: number;
+  imageUrl: string;
+  reviewStatus: ReviewStatus;
+}
+
+// 還沒看過圖（或店家換了圖）的商品。待審的排最前面（訪客還看不到，最急），其次是熱門的公開商品。
+// 上次嘗試失敗的（有 image_reviewed_at 但沒有 image_review_url）排到最後，免得每次都卡在同一批壞圖
+// 隱藏的（沒有真實售價）不看：本來就不公開
+// shard：同時開好幾個審核程式時各看各的（id 除以 of 的餘數等於 index），不會重複看同一張
+export async function selectImageReviewQueue(
+  database: Db,
+  limit: number,
+  shard: { index: number; of: number } = { index: 0, of: 1 },
+): Promise<ImageReviewTarget[]> {
+  const result = await database.execute({
+    sql: `SELECT id, image_url AS "imageUrl", review_status AS "reviewStatus"
+          FROM listings
+          WHERE image_url IS NOT NULL AND review_status <> 'hidden'
+            AND id % ${Math.max(1, Math.floor(shard.of))} = ${Math.max(0, Math.floor(shard.index))}
+            AND (image_reviewed_at IS NULL OR image_review_url IS DISTINCT FROM image_url)
+          ORDER BY (image_reviewed_at IS NULL) DESC, (review_status = 'pending') DESC, popularity DESC, id
+          LIMIT ?`,
+    args: [limit],
+  });
+  return result.rows.map((row) => ({
+    id: Number(row.id),
+    imageUrl: String(row.imageUrl),
+    reviewStatus: String(row.reviewStatus) as ReviewStatus,
+  }));
+}
+
+export async function countImageReviewQueue(database: Db): Promise<number> {
+  const result = await database.execute(
+    `SELECT COUNT(*) AS n FROM listings
+     WHERE image_url IS NOT NULL AND review_status <> 'hidden'
+       AND (image_reviewed_at IS NULL OR image_review_url IS DISTINCT FROM image_url)`,
+  );
+  return Number(result.rows[0].n);
+}
+
+// 寫入一件商品的看圖結果，並據此定案：
+// - 分級＝名稱關鍵字與看圖結果取較嚴格者（人工分級過的不動）
+// - 待審的放行（人工下架的——rating_source=manual 且待審——不動）
+// - 分級變了的話退出原本的同款分組（同組必須同分級），下次整理會重新分組
+// imageRating 傳 null＝圖片已經不存在（404），沒有東西可看，照名稱分級放行
+export async function applyImageReview(
+  database: Db,
+  review: { id: number; imageUrl: string; imageRating: ContentRating | null; scores: string | null; now: string },
+): Promise<void> {
+  const next = stricterRatingSql("content_rating", ":imageRating");
+  await database.execute({
+    sql: `UPDATE listings SET
+            group_lead_id = CASE WHEN rating_source <> 'manual' AND (${next}) <> content_rating THEN NULL ELSE group_lead_id END,
+            group_sellers = CASE WHEN rating_source <> 'manual' AND (${next}) <> content_rating THEN 1 ELSE group_sellers END,
+            group_min_price = CASE WHEN rating_source <> 'manual' AND (${next}) <> content_rating THEN NULL ELSE group_min_price END,
+            content_rating = CASE WHEN rating_source = 'manual' THEN content_rating ELSE ${next} END,
+            review_status = CASE WHEN review_status = 'pending' AND rating_source <> 'manual' THEN 'approved' ELSE review_status END,
+            image_rating = :imageRating,
+            image_reviewed_at = :now,
+            image_review_url = :imageUrl,
+            image_scores = :scores
+          WHERE id = :id`,
+    args: { id: review.id, imageRating: review.imageRating, now: review.now, imageUrl: review.imageUrl, scores: review.scores },
+  });
+  // 這件原本是某組的代表、現在分級變了：組員也要退出，否則會指向一個不同分級的代表
+  await database.execute({
+    sql: `UPDATE listings SET group_lead_id = NULL, group_sellers = 1, group_min_price = NULL
+          WHERE group_lead_id = :id AND id <> :id
+            AND content_rating <> (SELECT content_rating FROM listings WHERE id = :id)`,
+    args: { id: review.id },
+  });
+}
+
+// 沒有圖片的待審商品：頁面上不會顯示任何圖，沒有東西需要看，照名稱分級直接放行
+export async function approveImagelessPending(database: Db): Promise<number> {
+  const result = await database.execute(
+    `UPDATE listings SET review_status = 'approved'
+     WHERE review_status = 'pending' AND rating_source <> 'manual' AND image_url IS NULL
+     RETURNING id`,
+  );
+  return result.rows.length;
+}
+
+// 這次沒看成（圖床逾時、格式讀不了）：記下嘗試時間讓它排到佇列最後，下次再試
+export async function markImageReviewFailed(database: Db, id: number, now: string): Promise<void> {
+  await database.execute({
+    sql: `UPDATE listings SET image_reviewed_at = :now, image_review_url = NULL WHERE id = :id`,
+    args: { id, now },
+  });
 }

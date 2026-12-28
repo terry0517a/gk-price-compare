@@ -368,3 +368,42 @@ body {
     transform: none;
   }
 }
+
+/* 橫向捲動列的箭頭（app/scroll-row.tsx）：只在滑鼠裝置顯示，觸控裝置用手指滑 */
+.scroll-row {
+  position: relative;
+}
+.scroll-arrow {
+  display: none;
+  position: absolute;
+  top: 50%;
+  z-index: 5;
+  width: 2.25rem;
+  height: 2.25rem;
+  transform: translateY(-60%);
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--ink);
+  border-radius: 9999px;
+  background: var(--marker);
+  color: var(--ink);
+  font-size: 1.4rem;
+  font-weight: 900;
+  line-height: 1;
+  box-shadow: 3px 3px 0 var(--ink);
+  cursor: pointer;
+}
+.scroll-arrow:hover {
+  background: #fff;
+}
+.scroll-arrow-left {
+  left: -0.5rem;
+}
+.scroll-arrow-right {
+  right: -0.5rem;
+}
+@media (hover: hover) and (pointer: fine) {
+  .scroll-arrow {
+    display: flex;
+  }
+}

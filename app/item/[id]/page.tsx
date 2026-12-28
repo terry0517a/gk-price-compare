@@ -9,7 +9,7 @@ import { loadPublicListing } from "./listing";
 import { distributorLabel } from "@/lib/distributors";
 import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
 import { RATING_RANK } from "@/lib/matching";
-import { classifyPayment, priceComparison } from "@/lib/pricing";
+import { classifyPayment, priceComparison, versionCount } from "@/lib/pricing";
 import { displayName } from "@/lib/display-name";
 import PriceTag from "../../price-tag";
 import FavoriteButton from "../../favorite-button";
@@ -101,9 +101,9 @@ export default async function ItemPage({ params }: PageProps) {
                   {listing.series}
                 </span>
               )}
-              {listing.variants && (
+              {versionCount(listing.variants) > 0 && (
                 <span className="rounded border border-sky-400/40 px-2 py-0.5 text-[11px] text-sky-400">
-                  {listing.variants.length} 個版本
+                  {versionCount(listing.variants)} 個版本
                 </span>
               )}
             </div>

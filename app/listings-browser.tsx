@@ -1,5 +1,6 @@
 "use client";
 
+import { versionCount } from "@/lib/pricing";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -159,6 +160,8 @@ export default function ListingsBrowser({
           >
             <option value="popular">熱門優先</option>
             <option value="newest">最新上架</option>
+            <option value="price_asc">全款價：低到高</option>
+            <option value="price_desc">全款價：高到低</option>
           </select>
         </div>
         {/* 指定了庫存狀態時這個開關沒有作用，不顯示 */}
@@ -226,9 +229,9 @@ export default function ListingsBrowser({
                     <p className="text-[11px] text-slate-500">
                       {merged(listing) ? `${listing.groupSellers} 家代理商` : distributorLabel(listing.distributor)}
                       {listing.series && <span> · {listing.series}</span>}
-                      {listing.variants && (
+                      {versionCount(listing.variants) > 0 && (
                         <span className="ml-1.5 whitespace-nowrap rounded border border-sky-400/30 px-1.5 py-px text-[10px] text-sky-400">
-                          {listing.variants.length} 個版本
+                          {versionCount(listing.variants)} 個版本
                         </span>
                       )}
                     </p>

@@ -42,24 +42,7 @@ import {
 import { derivePrices, toListingPrices } from "./pricing";
 import { isAvailable, popularityScore } from "./popularity";
 import { computeGroups } from "./grouping";
-import { extractStudio, studioKey, type StudioStat } from "./studio";
-
-// 自動放行要比人工審核頁的「信任」門檻（3 件）更嚴：這裡沒有人看圖
-const AUTO_APPROVE_MIN_CLEAN = 5;
-// 大工作室偶爾出一兩件性感系很常見（星空 655 件裡 83 件），「出過一件就永不放行」會擋住上萬件。
-// 公開紀錄夠多（40 件以上）而且性感系／18+ 佔比不到 5% 的也放行——
-// 放行的仍只限關鍵字判為「一般」的商品，名稱帶性感系／18+ 字眼的照樣不會過
-const AUTO_APPROVE_LARGE_CLEAN = 40;
-const AUTO_APPROVE_MAX_RISKY_SHARE = 0.05;
-
-export function isTrustedForAutoApproval(stat: StudioStat): boolean {
-  if (stat.approvedGeneral < AUTO_APPROVE_MIN_CLEAN) return false;
-  if (stat.risky === 0) return true;
-  return (
-    stat.approvedGeneral >= AUTO_APPROVE_LARGE_CLEAN &&
-    stat.risky / (stat.approvedGeneral + stat.risky) <= AUTO_APPROVE_MAX_RISKY_SHARE
-  );
-}
+import { stricterRating } from "./image-review";
 
 const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
@@ -276,7 +259,13 @@ export async function enrichAndMatch(
   const listings = await getListingsForEnrichment(db);
 
   const changed = listings
-    .map((l) => ({ id: l.id, series: detectSeries(l.name), rating: detectRating(l.name), prev: l }))
+    // 分級＝名稱關鍵字與看圖審核結果取較嚴格者
+    .map((l) => ({
+      id: l.id,
+      series: detectSeries(l.name),
+      rating: stricterRating(detectRating(l.name), l.imageRating),
+      prev: l,
+    }))
     .filter(
       (u) =>
         u.series !== u.prev.series ||
@@ -319,32 +308,11 @@ export async function enrichAndMatch(
     .filter((s) => s.popularity !== s.before);
   await retryOnStaleSocket(() => setPopularity(db, rescored));
 
-  // 工作室信譽自動放行：某工作室已有夠多件公開的一般商品、而且從沒出過性感系或 18+，
-  // 它被關鍵字判為「一般」的待審商品就直接上架（待審佇列有數萬件，人工看不完）。
-  // 人工分級過的（ratingSource=manual）不碰
+  // 放行由獨立的看圖審核程式負責（scripts/review-images.ts）：這裡不再用「工作室信譽」猜，
+  // 沒看過圖的商品一律留在待審。人工分級過的（ratingSource=manual）不碰
   const ratingOf = new Map(listings.map((l) => [l.id, l.contentRating]));
   for (const u of changed) ratingOf.set(u.id, u.prev.ratingSource === "manual" ? u.prev.contentRating : u.rating);
-  const studioStats = new Map<string, StudioStat>();
-  const studioOf = new Map<number, string>();
-  for (const l of listings) {
-    const studio = extractStudio(l.name);
-    if (!studio) continue;
-    const key = studioKey(studio);
-    studioOf.set(l.id, key);
-    let stat = studioStats.get(key);
-    if (!stat) studioStats.set(key, (stat = { studio: key, approvedGeneral: 0, risky: 0 }));
-    const rating = ratingOf.get(l.id);
-    if (rating !== "general") stat.risky++;
-    else if (l.reviewStatus === "approved") stat.approvedGeneral++;
-  }
-  const autoApproved = listings
-    .filter((l) => {
-      if (l.reviewStatus !== "pending" || l.ratingSource === "manual") return false;
-      if (ratingOf.get(l.id) !== "general" || !l.hasImage) return false;
-      const stat = studioStats.get(studioOf.get(l.id) ?? "");
-      return !!stat && isTrustedForAutoApproval(stat);
-    })
-    .map((l) => l.id);
+  const autoApproved: number[] = [];
   // 判為 18+ 的直接進 18+ 專區（與新商品入庫時的規則一致：reviewStatusFor）。
   // 既有商品是後來才被改判成 18+ 的話，狀態還停在待審，要在這裡補放行
   const adultReleased = listings

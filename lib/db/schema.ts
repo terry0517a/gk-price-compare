@@ -3,7 +3,7 @@
 //
 // 改結構時：語句必須可以重複執行（IF NOT EXISTS），並把 SCHEMA_VERSION 加一。
 // 網站啟動時只要版本一致就完全不碰結構，版本落後才會跑一次下面整段。
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 // 幾個設計決定：
 // - 時間欄位維持 ISO 字串（TEXT）：與原本 Turso 的資料、程式裡的字串比較完全相容
@@ -110,6 +110,15 @@ CREATE TABLE IF NOT EXISTS item_views (
 );
 CREATE INDEX IF NOT EXISTS idx_item_views_day ON item_views (day);
 ALTER TABLE item_views ENABLE ROW LEVEL SECURITY;
+
+-- 版本 8（2026-12）：看圖審核（scripts/review-images.ts）。image_rating＝模型看圖判定的分級；
+-- image_review_url＝當時看的是哪張圖，店家換圖後網址不同就會重新排進佇列
+ALTER TABLE listings ADD COLUMN IF NOT EXISTS image_rating TEXT;
+ALTER TABLE listings ADD COLUMN IF NOT EXISTS image_reviewed_at TEXT COLLATE "C";
+ALTER TABLE listings ADD COLUMN IF NOT EXISTS image_review_url TEXT;
+ALTER TABLE listings ADD COLUMN IF NOT EXISTS image_scores TEXT;
+CREATE INDEX IF NOT EXISTS idx_listings_image_queue
+  ON listings (review_status, popularity DESC, id) WHERE image_reviewed_at IS NULL AND image_url IS NOT NULL;
 
 ALTER TABLE schema_version ENABLE ROW LEVEL SECURITY;
 ALTER TABLE listings ENABLE ROW LEVEL SECURITY;
