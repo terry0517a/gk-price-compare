@@ -104,6 +104,16 @@ export function isBalancePaymentListing(name: string): boolean {
   return name.includes("補款");
 }
 
+// 店家替單一客人開的下單頁（「客戶某某專屬」「專人專拍」）和測試頁：不是公開販售的商品，
+// 名稱還常帶客人姓名，一律不收錄
+export function isPrivateOrderListing(name: string): boolean {
+  return /專人專拍|代購專拍|(?:客戶|顧客).{0,12}專屬|^測試用/.test(name);
+}
+
+export function isUnlistable(name: string): boolean {
+  return isBalancePaymentListing(name) || isPrivateOrderListing(name);
+}
+
 // 沒有版本的商品：說明文字寫明更高的全款（標價其實是訂金或代購費），或寫明訂金就等於標價
 function descriptionPriceHint(description: string | null, price: number): DerivedPrices | null {
   if (!description) return null;

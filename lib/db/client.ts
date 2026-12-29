@@ -6,6 +6,7 @@ import { connectPostgres } from "./postgres";
 import { SCHEMA_SQL, SCHEMA_VERSION } from "./schema";
 import { stricterRatingSql } from "../image-review";
 import { displayName } from "../display-name";
+import { DECOR_PATTERN, type ProductKind } from "../product-kind";
 
 export type { Db } from "./driver";
 
@@ -215,7 +216,14 @@ function nullableNumber(value: unknown): number | null {
   return value === null || value === undefined ? null : Number(value);
 }
 
-export async function upsertListing(database: Db, listing: Listing): Promise<void> {
+// 店家沒放圖時會給佔位圖（/assets/images/products/no_image.png）或相對路徑：一律當成沒有圖
+export function usableImageUrl(url: string | null | undefined): string | null {
+  if (!url || !/^https?:\/\//i.test(url) || /no_image/i.test(url)) return null;
+  return url;
+}
+
+export async function upsertListing(database: Db, input: Listing): Promise<void> {
+  const listing = { ...input, imageUrl: usableImageUrl(input.imageUrl) };
   await database.execute({
     sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at, series, content_rating, rating_source, description, is_featured, variants_json, review_status, full_price, deposit_price, price_parsed_at, first_seen_at)
           VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt, :series, :contentRating, :ratingSource, :description, :isFeatured, :variantsJson, :reviewStatus, :fullPrice, :depositPrice, :scrapedAt, :scrapedAt)
@@ -469,11 +477,15 @@ export interface ListingsQuery {
   limit: number;
   // true＝連已售完、已結單的也列出來（預設不列：訪客買不到）
   includeUnavailable?: boolean;
+  // 一般區專用：decor＝只看框畫・周邊；沒給＝公仔列表（不含框畫・周邊，搜尋時例外）
+  kind?: ProductKind;
 }
 
 // 列表預設只顯示「每組同款的代表」且「還買得到」的商品。
 // 指定代理商時不合併（要看的是那一家自己的商品）；指定庫存狀態時照指定的來
 const LEAD_ONLY = "(group_lead_id IS NULL OR group_lead_id = id)";
+const DECOR_ONLY = `name ~ '${DECOR_PATTERN}'`;
+const FIGURES_ONLY = `name !~ '${DECOR_PATTERN}'`;
 const AVAILABLE_ONLY = `stock_status <> 'sold_out' AND name !~ '${UNAVAILABLE_PATTERN}'`;
 
 // 搜尋字裡的 % _ \ 要當字面比對（例如「1/4 100%」），不能變成萬用字元
@@ -505,6 +517,11 @@ export async function queryListingsPage(
   for (const term of query.q.split(/\s+/).filter(Boolean).slice(0, 6)) {
     where.push("name ILIKE ? ESCAPE '\\'");
     whereArgs.push(likeContains(term));
+  }
+  // 框畫・周邊有自己的分頁；公仔列表不混進來。搜尋時兩種都找（找「裝飾畫」要找得到）
+  if (query.contentRating === "general") {
+    if (query.kind === "decor") where.push(DECOR_ONLY);
+    else if (!query.q) where.push(FIGURES_ONLY);
   }
   if (query.distributor) {
     where.push("distributor = ?");
@@ -562,8 +579,10 @@ export interface ListingFacets {
 export async function getListingFacets(
   database: Db,
   contentRating: ContentRating,
+  kind?: ProductKind,
 ): Promise<ListingFacets> {
-  const visible = "review_status = 'approved' AND content_rating = ?";
+  const kindSql = contentRating !== "general" ? "" : ` AND ${kind === "decor" ? DECOR_ONLY : FIGURES_ONLY}`;
+  const visible = `review_status = 'approved' AND content_rating = ?${kindSql}`;
   const [summary, distributors, stock, series] = await database.batch(
     [
       { sql: `SELECT COUNT(*) AS n, MAX(scraped_at) AS last FROM listings WHERE ${visible}`, args: [contentRating] },
@@ -599,7 +618,7 @@ export async function getSeriesOverview(database: Db): Promise<SeriesOverview> {
             (ARRAY_AGG(image_url ORDER BY is_featured DESC, scraped_at DESC, id DESC)
                FILTER (WHERE image_url IS NOT NULL))[1] AS image
      FROM listings
-     WHERE review_status = 'approved' AND content_rating = 'general'
+     WHERE review_status = 'approved' AND content_rating = 'general' AND ${FIGURES_ONLY}
        AND ${LEAD_ONLY} AND ${AVAILABLE_ONLY}
      GROUP BY series`,
   );
@@ -644,7 +663,7 @@ export async function getHomeSections(
   database: Db,
   iconicCharacters: string[],
 ): Promise<HomeSections> {
-  const visible = "review_status = 'approved' AND content_rating = 'general'";
+  const visible = `review_status = 'approved' AND content_rating = 'general' AND ${FIGURES_ONLY}`;
   const order = popularOrder();
   const [featured, newest, ...candidates] = await database.batch(
     [
@@ -1135,6 +1154,29 @@ export interface BackfillProgress {
   distributor: string;
   siteTotal: number;
   updatedAt: string;
+}
+
+// 補抓時判定不收錄的網址。90 天後失效，店家把賣場改成一般商品時會再被看一次。
+export async function getBackfillSkippedUrls(database: Db): Promise<Set<string>> {
+  const cutoff = new Date(Date.now() - 90 * 86400_000).toISOString();
+  const result = await database.execute({
+    sql: "SELECT source_url FROM backfill_skipped WHERE skipped_at >= :cutoff",
+    args: { cutoff },
+  });
+  return new Set(result.rows.map((row) => String(row.source_url)));
+}
+
+export async function markBackfillSkipped(
+  database: Db,
+  distributor: string,
+  sourceUrl: string,
+): Promise<void> {
+  await database.execute({
+    sql: `INSERT INTO backfill_skipped (source_url, distributor, skipped_at)
+          VALUES (:sourceUrl, :distributor, :skippedAt)
+          ON CONFLICT(source_url) DO UPDATE SET skipped_at = excluded.skipped_at`,
+    args: { sourceUrl, distributor, skippedAt: new Date().toISOString() },
+  });
 }
 
 export async function upsertBackfillProgress(

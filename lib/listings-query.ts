@@ -1,5 +1,6 @@
 import type { ListingsQuery, ListingSort, StockStatus } from "./db/client";
 import type { ContentRating } from "./matching";
+import type { ProductKind } from "./product-kind";
 import { STOCK_LABELS } from "./stock-ui";
 
 // 網址參數 ⇄ 列表查詢條件。伺服器頁面、/api/listings 與瀏覽器端列表元件共用，
@@ -25,7 +26,11 @@ export function parseContentRating(value: string | null): ContentRating | null {
 }
 
 // 無效值一律退回預設，不報錯：網址是使用者可以隨意改的
-export function parseListingsParams(params: Params, contentRating: ContentRating): ListingsQuery {
+export function parseListingsParams(
+  params: Params,
+  contentRating: ContentRating,
+  kind?: ProductKind,
+): ListingsQuery {
   const stock = first(params.stock);
   const sort = first(params.sort);
   const offset = Math.floor(Number(first(params.offset)));
@@ -39,6 +44,7 @@ export function parseListingsParams(params: Params, contentRating: ContentRating
     includeUnavailable: first(params.all) === "1",
     offset: Number.isFinite(offset) ? Math.min(Math.max(offset, 0), MAX_OFFSET) : 0,
     limit: PAGE_SIZE,
+    ...(kind === "decor" && contentRating === "general" ? { kind } : {}),
   };
 }
 

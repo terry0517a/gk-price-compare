@@ -82,8 +82,9 @@ export default async function ItemPage({ params }: PageProps) {
               // eslint-disable-next-line @next/next/no-img-element
               <img src={listing.imageUrl} alt={listing.name} className="h-full w-full object-cover" />
             ) : (
-              <div className="flex h-full w-full items-center justify-center text-xs text-slate-600">
-                無圖片
+              <div className="flex h-full w-full flex-col items-center justify-center gap-1 px-4 text-center text-slate-600">
+                <span className="text-sm font-bold">店家未提供圖片</span>
+                <span className="text-xs">這件商品在店家頁面上就沒有照片，不是網站載入失敗。</span>
               </div>
             )}
           </div>

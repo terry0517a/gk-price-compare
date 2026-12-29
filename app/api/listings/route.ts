@@ -20,7 +20,8 @@ export async function GET(request: NextRequest) {
   if (!contentRating) {
     return NextResponse.json({ error: "參數錯誤" }, { status: 400 });
   }
-  const query = parseListingsParams(Object.fromEntries(searchParams), contentRating);
+  const kind = searchParams.get("kind") === "decor" ? "decor" : undefined;
+  const query = parseListingsParams(Object.fromEntries(searchParams), contentRating, kind);
   const db = await getDb();
   // 第一頁由伺服器頁面直接渲染並帶總數；這裡只服務「載入更多」，後續頁不重算總數
   return NextResponse.json(await queryListingsPage(db, query, query.offset === 0));

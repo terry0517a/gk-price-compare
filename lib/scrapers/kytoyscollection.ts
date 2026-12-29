@@ -1,5 +1,6 @@
 import * as cheerio from "cheerio";
 import { normalizeDescription, normalizeVariants, type ScrapedProduct } from "./types";
+import { metaContent } from "./jsonld";
 
 const BASE_URL = "https://kytoyscollection.easy.co";
 
@@ -55,8 +56,9 @@ export function parseProductPage(html: string): ScrapedProduct {
   };
   const available = Boolean(data.available);
   const name: string = data.name;
+  // 第一個版本沒掛圖的商品很多（無人島約一千件）；頁面的 og:image 仍是商品主圖
   const imageUrl: string | null =
-    data.variants?.[0]?.featured_image?.img_url ?? null;
+    data.variants?.[0]?.featured_image?.img_url ?? metaContent(html, "og:image");
 
   // GK國度這類純預購站的商品名沒有「預購」字樣，但版本叫「訂金／全款」，一樣是預購
   const hasDepositVariant = (data.variants ?? []).some((v) =>

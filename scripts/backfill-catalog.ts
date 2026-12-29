@@ -3,7 +3,9 @@
 // 預設「四家並行」：每晚每家各抓一批（各自節流互不影響），最後統一彙整配對。
 import {
   getDb,
+  getBackfillSkippedUrls,
   getKnownSourceUrls,
+  markBackfillSkipped,
   upsertListing,
   upsertBackfillProgress,
   isWriteBlocked,
@@ -19,11 +21,12 @@ import * as gknation from "../lib/scrapers/gknation";
 import * as onegotoys from "../lib/scrapers/onegotoys";
 import * as scctoys from "../lib/scrapers/scctoys";
 import * as jigk from "../lib/scrapers/jigk";
-import { isBalancePaymentListing, resolvePrice, type ScrapedProduct } from "../lib/scrapers/types";
+import { isUnlistable, resolvePrice, type ScrapedProduct } from "../lib/scrapers/types";
 import { toListingPrices } from "../lib/pricing";
 
 const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
+const MAX_DB_MB = 450;
 const THROTTLE_MS = 1200; // 全量回填用更慢的節流，對店家更禮貌
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -56,6 +59,8 @@ async function productsAllowedByRobots(origin: string): Promise<boolean> {
       if (line.startsWith("user-agent:")) applies = line.includes("*");
       if (applies && line.startsWith("disallow:")) {
         const path = line.slice("disallow:".length).trim();
+        // 帶「?」的規則只擋搜尋／篩選網址（如 /products*?*query=*），商品頁本身不受影響
+        if (path.includes("?")) continue;
         if (path === "/" || path.startsWith("/products")) return false;
       }
     }
@@ -172,7 +177,15 @@ async function main() {
     console.error("資料庫是唯讀狀態，本批回填不會存進任何資料，直接以失敗結束。");
     process.exit(1);
   }
+  // 免費資料庫上限約 500 MB：快滿時先停止收新商品，否則滿了之後連每天的價格更新都寫不進去
+  const sizeMb = Number((await db.execute("SELECT pg_database_size(current_database()) AS b")).rows[0].b) / 1048576;
+  if (sizeMb > MAX_DB_MB) {
+    console.log(`資料庫已用 ${sizeMb.toFixed(0)} MB（上限 ${MAX_DB_MB} MB），這次不收新商品。`);
+    process.exit(0);
+  }
   const existing = await getKnownSourceUrls(db);
+  // 之前已判定不收錄的（補款賣場等）不再重抓，否則每晚都卡在同一批
+  for (const url of await getBackfillSkippedUrls(db)) existing.add(url);
 
   const sources = distArg ? SOURCES.filter((s) => s.id === distArg) : SOURCES;
 
@@ -209,8 +222,9 @@ async function main() {
     for (const url of todo) {
       try {
         const product = source.parse(await get(url));
-        if (isBalancePaymentListing(product.name) || source.shouldSkip?.(product)) {
+        if (isUnlistable(product.name) || source.shouldSkip?.(product)) {
           skipped++;
+          await markBackfillSkipped(db, source.id, url);
         } else {
           const contentRating = detectRating(product.name);
         // 主標價是佔位價（99999 等）時改用最低的真實版本價；都沒有就隱藏

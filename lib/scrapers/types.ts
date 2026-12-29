@@ -1,7 +1,7 @@
 import type { StockStatus } from "../db/client";
-import { classifyPayment, isBalancePaymentListing } from "../pricing";
+import { classifyPayment, isBalancePaymentListing, isPrivateOrderListing, isUnlistable } from "../pricing";
 
-export { isBalancePaymentListing };
+export { isBalancePaymentListing, isPrivateOrderListing, isUnlistable };
 
 export interface ProductVariant {
   label: string;

@@ -10,7 +10,7 @@ import * as scctoys from "./scrapers/scctoys";
 import * as jigk from "./scrapers/jigk";
 import { newestByLastmod, parseSitemapEntries, parseSitemapIndex } from "./scrapers/sitemap";
 import {
-  isBalancePaymentListing,
+  isUnlistable,
   isPlaceholderPrice,
   normalizeVariants,
   resolvePrice,
@@ -397,7 +397,7 @@ export async function runScrape(options: ScrapeOptions = {}): Promise<ScrapeSumm
         const html = await fetchHtml(url);
         const product = distributor.parseProductPage(html);
         // 補款賣場（標價是尾款餘額）所有代理商一律跳過
-        if (isBalancePaymentListing(product.name) || distributor.shouldSkip?.(product)) {
+        if (isUnlistable(product.name) || distributor.shouldSkip?.(product)) {
           skipped++;
           await sleep(500);
           continue;

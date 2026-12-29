@@ -58,6 +58,7 @@ export default function ListingsBrowser({
     async (offset: number): Promise<ListingSummary[]> => {
       const params = new URLSearchParams(listingsSearchString(query).slice(1));
       params.set("rating", query.contentRating);
+      if (query.kind) params.set("kind", query.kind);
       params.set("offset", String(offset));
       const response = await fetch(`/api/listings?${params}`);
       if (!response.ok) throw new Error(String(response.status));
@@ -215,7 +216,7 @@ export default function ListingsBrowser({
                       />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center text-xs text-slate-600">
-                        無圖片
+                        店家未提供圖片
                       </div>
                     )}
                     <span

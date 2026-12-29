@@ -29,7 +29,7 @@ function MiniCard({ listing }: { listing: ListingSummary; index?: number }) {
           // eslint-disable-next-line @next/next/no-img-element
           <img src={listing.imageUrl} alt={displayName(listing.name)} loading="lazy" className="card-img h-full w-full object-cover" />
         ) : (
-          <div className="flex h-full w-full items-center justify-center text-xs text-slate-600">無圖片</div>
+          <div className="flex h-full w-full items-center justify-center text-xs text-slate-600">店家未提供圖片</div>
         )}
         <span className={`absolute left-2 top-2 z-10 badge-tilt ${STOCK_STYLES[listing.stockStatus]}`}>
           {STOCK_LABELS[listing.stockStatus]}

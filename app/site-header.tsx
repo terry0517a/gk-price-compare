@@ -36,6 +36,9 @@ export default function SiteHeader({ searchPath = "/", q = "" }: { searchPath?: 
         <Link href="/feedback" className="py-2 text-slate-400 transition hover:text-slate-200">
           聯絡
         </Link>
+        <Link href="/decor" className="py-2 text-slate-400 transition hover:text-slate-200">
+          框畫・周邊
+        </Link>
         <Link href="/spicy" className="py-2 text-slate-400 transition hover:text-slate-200">
           性感系
         </Link>

@@ -53,7 +53,7 @@ describe("popular sort uses the stored score", () => {
         contentRating: "general", ratingSource: "auto", description: null, isFeatured: false,
         variants: null, reviewStatus: "approved", ...o,
       });
-    await add({ name: "冷門小物 冰箱貼", price: 200, fullPrice: 200 });
+    await add({ name: "冷門小物 擺件", price: 200, fullPrice: 200 });
     await add({ name: "海賊王 魯夫 四檔 正版授權 雕像", price: 22000, fullPrice: 22000, stockStatus: "in_stock" });
     await add({ name: "海賊王 索隆 雕像 無圖", imageUrl: null });
     await add({ name: "七龍珠 悟空 雕像", price: 6000, fullPrice: 6000 });
@@ -70,7 +70,7 @@ describe("popular sort uses the stored score", () => {
       "海賊王 魯夫 四檔 正版授權 雕像",
       "七龍珠 悟空 雕像",
       "【已結單】七龍珠 貝吉塔 雕像",
-      "冷門小物 冰箱貼",
+      "冷門小物 擺件",
       "海賊王 索隆 雕像 無圖",
     ]);
   });

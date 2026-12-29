@@ -103,6 +103,19 @@ async function fetchImage(url: string): Promise<Fetched> {
   }
 }
 
+// 資料庫連線偶爾會被網路切斷（ECONNRESET）。存檔是可以重做的，所以等一下再試，別讓整次審核中斷。
+async function retry<T>(work: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await work();
+    } catch (err) {
+      if (attempt >= 4) throw err;
+      console.log(`  資料庫連線中斷，${5 * (attempt + 1)} 秒後重試：${err instanceof Error ? err.message.slice(0, 60) : err}`);
+      await new Promise((r) => setTimeout(r, 5000 * (attempt + 1)));
+    }
+  }
+}
+
 async function main() {
   const limit = Number(arg("limit") ?? 5000);
   const deadline = Date.now() + Number(arg("minutes") ?? 300) * 60_000;
@@ -135,7 +148,7 @@ async function main() {
 
   while (processed < limit && Date.now() < deadline) {
     // 這次已經試過的（失敗的會留在佇列裡）不重複試
-    const batch = (await selectImageReviewQueue(db, Math.min(200, limit - processed), shard)).filter((t) => !attempted.has(t.id));
+    const batch = (await retry(() => selectImageReviewQueue(db, Math.min(200, limit - processed), shard))).filter((t) => !attempted.has(t.id));
     if (batch.length === 0) break;
     for (const t of batch) attempted.add(t.id);
     let progressed = 0;
@@ -149,11 +162,11 @@ async function main() {
         if (got.kind === "error") {
           tally.failed++;
           if (firstErrors++ < 5) console.log(`  看不了 #${target.id}：${got.message.slice(0, 80)}`);
-          await markImageReviewFailed(db, target.id, now);
+          await retry(() => markImageReviewFailed(db, target.id, now));
           continue;
         }
         if (got.kind === "gone") {
-          await applyImageReview(db, { id: target.id, imageUrl: target.imageUrl, imageRating: null, scores: null, now });
+          await retry(() => applyImageReview(db, { id: target.id, imageUrl: target.imageUrl, imageRating: null, scores: null, now }));
           tally.gone++;
           progressed++;
           continue;
@@ -167,13 +180,10 @@ async function main() {
         const kept = Object.fromEntries(
           Object.entries(tags).filter(([, v]) => v >= 0.1).map(([t, v]) => [t, Number(v.toFixed(2))]),
         );
-        await applyImageReview(db, {
-          id: target.id,
-          imageUrl: target.imageUrl,
-          imageRating: rating,
-          scores: JSON.stringify({ r: [p[0], p[1], p[2], p[3]].map((v) => Number(v.toFixed(3))), t: kept }),
-          now,
-        });
+        const stored = JSON.stringify({ r: [p[0], p[1], p[2], p[3]].map((v) => Number(v.toFixed(3))), t: kept });
+        await retry(() =>
+          applyImageReview(db, { id: target.id, imageUrl: target.imageUrl, imageRating: rating, scores: stored, now }),
+        );
         tally[rating]++;
         progressed++;
       }
@@ -188,7 +198,7 @@ async function main() {
     if (progressed === 0) break;
   }
 
-  const remaining = await countImageReviewQueue(db);
+  const remaining = await retry(() => countImageReviewQueue(db));
   console.log(`本次結束。還在等待看圖：${remaining} 件`);
   const done = tally.general + tally.suggestive + tally.adult + tally.gone;
   if (done === 0 && tally.failed > 0) {

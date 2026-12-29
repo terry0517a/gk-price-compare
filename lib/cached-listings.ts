@@ -1,4 +1,5 @@
 import { revalidateTag, unstable_cache } from "next/cache";
+import type { ProductKind } from "./product-kind";
 import {
   getDb,
   getComparablePairs,
@@ -50,7 +51,8 @@ export function pickSavingsPairs(pairs: ComparablePair[], limit: number): Compar
 }
 
 export const getCachedFacets = unstable_cache(
-  async (contentRating: ContentRating) => getListingFacets(await getDb(), contentRating),
+  async (contentRating: ContentRating, kind?: ProductKind) =>
+    getListingFacets(await getDb(), contentRating, kind),
   ["listing-facets"],
   { revalidate: CACHE_SECONDS, tags: [LISTINGS_TAG] },
 );
