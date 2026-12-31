@@ -1040,21 +1040,24 @@ export async function getGroupMembers(database: Db, id: number): Promise<StoredL
   return result.rows.map((row) => rowToListing(row as unknown as Record<string, unknown>));
 }
 
-export async function updateListingEnrichment(
+// 一次寫幾百筆：規則一改就會有上萬件要更新，一筆一趟網路來回要跑半小時以上，會超過排程的時限
+export async function updateListingEnrichments(
   database: Db,
-  id: number,
-  series: string | null,
-  contentRating: ContentRating,
+  updates: { id: number; series: string | null; rating: ContentRating }[],
 ): Promise<void> {
-  await database.execute({
-    // 人工分級的列只更新作品欄位，分級不動
-    sql: `UPDATE listings SET
-            series = :series,
-            content_rating = CASE WHEN rating_source = 'manual'
-                                  THEN content_rating ELSE :contentRating END
-          WHERE id = :id`,
-    args: { id, series, contentRating },
-  });
+  const CHUNK = 500;
+  for (let i = 0; i < updates.length; i += CHUNK) {
+    const chunk = updates.slice(i, i + CHUNK);
+    await database.execute({
+      // 人工分級的列只更新作品欄位，分級不動
+      sql: `UPDATE listings AS l SET
+              series = v.series,
+              content_rating = CASE WHEN l.rating_source = 'manual' THEN l.content_rating ELSE v.rating END
+            FROM (VALUES ${chunk.map(() => "(?::int, ?::text, ?::text)").join(", ")}) AS v(id, series, rating)
+            WHERE l.id = v.id`,
+      args: chunk.flatMap((u) => [u.id, u.series, u.rating]),
+    });
+  }
 }
 
 export async function setManualRating(

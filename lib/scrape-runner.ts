@@ -34,7 +34,7 @@ import {
   getRecentViews,
   approvePending,
   getPlaceholderPriceCandidates,
-  updateListingEnrichment,
+  updateListingEnrichments,
   replaceAllMatches,
   retryOnStaleSocket,
   recordPriceSnapshots,
@@ -300,9 +300,7 @@ async function runEnrichment(db: Db): Promise<EnrichmentResult> {
         u.series !== u.prev.series ||
         (u.prev.ratingSource !== "manual" && u.rating !== u.prev.contentRating),
     );
-  for (const u of changed) {
-    await updateListingEnrichment(db, u.id, u.series, u.rating);
-  }
+  await updateListingEnrichments(db, changed);
 
   const pairs = computeMatches(
     listings.map((l) => ({ id: l.id, distributor: l.distributor, name: l.name, fullPrice: l.fullPrice })),

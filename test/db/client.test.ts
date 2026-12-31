@@ -8,7 +8,7 @@ import {
   getAllListings,
   getListingById,
   getMatchesForListing,
-  updateListingEnrichment,
+  updateListingEnrichments,
   setManualRating,
   setFeatured,
   insertFeedback,
@@ -98,13 +98,35 @@ describe("db client", () => {
     expect(await getListingById(db, 99999)).toBeNull();
   });
 
-  it("updateListingEnrichment writes series and content_rating", async () => {
-    await upsertListing(db, makeListing());
-    const [row] = await getAllListings(db);
-    await updateListingEnrichment(db, row.id, "寶可夢", "suggestive");
-    const updated = await getListingById(db, row.id);
-    expect(updated?.series).toBe("寶可夢");
-    expect(updated?.contentRating).toBe("suggestive");
+  it("updateListingEnrichments 一次更新多筆作品與分級；人工分級的只改作品，沒列到的不動", async () => {
+    for (const n of ["甲", "乙", "丙", "丁"]) {
+      await upsertListing(db, makeListing({ name: n, sourceUrl: `https://example.com/${n}` }));
+    }
+    const id = Object.fromEntries((await getAllListings(db)).map((l) => [l.name, l.id]));
+    await setManualRating(db, id["丙"], "adult");
+    await updateListingEnrichments(db, [
+      { id: id["甲"], series: "寶可夢", rating: "suggestive" },
+      { id: id["乙"], series: null, rating: "general" },
+      { id: id["丙"], series: "七龍珠", rating: "general" },
+    ]);
+    const after = Object.fromEntries((await getAllListings(db)).map((l) => [l.name, [l.series, l.contentRating]]));
+    expect(after).toEqual({
+      甲: ["寶可夢", "suggestive"],
+      乙: [null, "general"],
+      丙: ["七龍珠", "adult"],
+      丁: [null, "general"],
+    });
+    await updateListingEnrichments(db, []);
+  });
+
+  it("updateListingEnrichments 超過一批的量也全部寫到", async () => {
+    await db.execute(`INSERT INTO listings (distributor, name, price, stock_status, source_url, scraped_at)
+                      SELECT 'toyer', 'x' || i, 100, 'preorder', 'https://example.com/x' || i, '2026-12-31T00:00:00Z'
+                      FROM generate_series(1, 1201) AS i`);
+    const ids = (await db.execute("SELECT id FROM listings ORDER BY id")).rows.map((r) => Number(r.id));
+    await updateListingEnrichments(db, ids.map((i) => ({ id: i, series: `作品${i}`, rating: "general" as const })));
+    const { rows } = await db.execute("SELECT COUNT(*) AS n FROM listings WHERE series = '作品' || id");
+    expect(Number(rows[0].n)).toBe(1201);
   });
 
   it("replaceAllMatches rebuilds the table and getMatchesForListing joins listings", async () => {
