@@ -1853,7 +1853,7 @@
       <div class="cart-notification__links">
         <a href="/cart" id="cart-notification-button" class="button button--secondary button--full-width">查看購物車 (<span class="js-content-cart-count">0</span>)</a>
         <form action="/cart" method="post" id="cart-notification-form">
-          <input type="hidden" name="_token" value="JS4Tw2VAuqXtWW5qvebNjvq3FrE6oHKvxmw1HKzP">
+          <input type="hidden" name="_token" value="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx">
           <input type="hidden" name="current_currency" value="TWD">
           <button class="button button--primary button--full-width" name="checkout" value="true">結帳</button>
         </form>
@@ -2006,7 +2006,7 @@ document.getElementById('cart-notification-form').addEventListener('submit',(eve
             "X-Requested-With": "XMLHttpRequest"
           },
           body: JSON.stringify({
-            _token: "JS4Tw2VAuqXtWW5qvebNjvq3FrE6oHKvxmw1HKzP"
+            _token: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
           }),
       })
       .then(response => response.json())

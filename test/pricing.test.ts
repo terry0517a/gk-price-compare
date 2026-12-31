@@ -36,8 +36,8 @@ describe("classifyPayment", () => {
     ["優惠價", "full"],
     ["售價, 訂金", "deposit"],
     ["一次付清", "full"],
-    ["EX版本 / 補尾款+國際運費", "deposit"],
-    ["全額(待補尾款+國際運費)", "deposit"],
+    ["EX版本 / 補尾款+國際運費", "balance"],
+    ["全額(待補尾款+國際運費)", "full"],
     ["尾款+國際運費", "balance"],
     ["尾款", "balance"],
     ["補款", "balance"],
@@ -106,7 +106,7 @@ describe("derivePrices", () => {
         v("1/6比例版, 訂金", 3610),
         v("1/4比例版, 全款", 11670),
         v("1/4比例版, 訂金", 4670),
-        v("1/6真人頭配件包, 全款", 510),
+        v("1/6簡配版, 全款", 510),
       ]),
     ).toEqual({ fullPrice: 510, depositPrice: null });
   });
@@ -144,10 +144,10 @@ describe("derivePrices", () => {
     expect(derivePrices(500, [v("訂金", 500), v("訂金(含運)", 600)])).toEqual({ fullPrice: null, depositPrice: 500 });
   });
 
-  it("吉Toys：「補尾款」版本是訂金，旁邊只寫「補國際運費」的不當全款", () => {
+  it("吉Toys：「補尾款」「補國際運費」都是後續款項，不是全款也不是訂金", () => {
     expect(derivePrices(360, [v("EX版本 / 補尾款+國際運費", 2060), v("EX版本 / 補國際運費", 360)])).toEqual({
       fullPrice: null,
-      depositPrice: 2060,
+      depositPrice: null,
     });
   });
 
@@ -209,18 +209,27 @@ describe("toListingPrices", () => {
 });
 
 describe("priceComparison", () => {
-  const item = (id: number, fullPrice: number | null) => ({ id, fullPrice });
+  const item = (id: number, fullPrice: number | null, available = true) => ({ id, fullPrice, available });
 
-  it("只比全款已知的同款，最低價取全款", () => {
-    const r = priceComparison(item(1, 5000), [item(2, 4800), item(3, null), item(4, 5200)]);
-    expect(r.comparable.map((m) => m.id)).toEqual([2, 4]);
-    expect(r.lowest).toBe(4800);
+  it("買得到的排前面（全款低到高、沒標全款的殿後），已售完的排最後；最低價只標買得到的裡面最便宜的", () => {
+    const r = priceComparison([item(1, 5000), item(2, 4800, false), item(3, null), item(4, 4900), item(5, 4000, false), item(6, null, false)]);
+    // 已售完的 5（4000）、2（4800）雖然比較便宜，仍排在所有買得到的後面
+    expect(r.rows.map((m) => m.id)).toEqual([4, 1, 3, 5, 2, 6]);
+    expect(r.rows.filter((m) => m.isLowest).map((m) => m.id)).toEqual([4]);
+    expect(r).toMatchObject({ sellers: 3, minPrice: 4900 });
+    // 最低價那一家一定在第一列
+    expect(r.rows[0].isLowest).toBe(true);
   });
 
-  it("本商品全款未知 → 不標最低價", () => {
-    const r = priceComparison(item(1, null), [item(2, 4800)]);
-    expect(r.comparable.map((m) => m.id)).toEqual([2]);
-    expect(r.lowest).toBeNull();
+  it("都買不到：不標最低價", () => {
+    const r = priceComparison([item(1, 3510, false), item(2, 3440, false)]);
+    expect(r.rows.map((m) => m.id)).toEqual([2, 1]);
+    expect(r.rows.some((m) => m.isLowest)).toBe(false);
+    expect(r).toMatchObject({ sellers: 0, minPrice: null });
+  });
+
+  it("買得到的只標訂金：算一家，但沒有最低價", () => {
+    expect(priceComparison([item(1, null), item(2, null)])).toMatchObject({ sellers: 2, minPrice: null });
   });
 });
 

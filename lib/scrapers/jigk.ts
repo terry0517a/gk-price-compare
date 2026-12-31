@@ -1,7 +1,7 @@
 // 吉Toys（jigk.com.tw）：bvshop 平台（Nuxt），商品頁伺服器端已渲染，
 // 含 schema.org Product JSON-LD（description 欄為 null，改讀 og:description）。
 // sitemap.xml 列出全部 /item/ 商品（約 280 筆），lastmod 全是當天，沒有先後資訊。
-import { normalizeDescription, normalizeVariants, type ProductVariant, type ScrapedProduct } from "./types";
+import { NoProductDataError, normalizeDescription, normalizeVariants, type ProductVariant, type ScrapedProduct } from "./types";
 import { findProductJsonLd, metaContent } from "./jsonld";
 import { parseSitemapEntries } from "./sitemap";
 
@@ -69,7 +69,7 @@ function extractHeading(html: string): string | null {
 
 export function parseProductPage(html: string): ScrapedProduct {
   const ld = findProductJsonLd(html);
-  if (!ld) throw new Error("Could not find Product JSON-LD on page");
+  if (!ld) throw new NoProductDataError("Could not find Product JSON-LD on page");
   const data = { ...ld, name: extractHeading(html) ?? ld.name };
 
   let stockStatus: ScrapedProduct["stockStatus"];

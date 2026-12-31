@@ -43,6 +43,25 @@ export function findProductJsonLd(html: string): ProductJsonLd | null {
   return null;
 }
 
+// 只要庫存欄位：玩驛的 Product 用 lowPrice／highPrice、沒有 price，上面那個函式會略過它
+export function findOfferAvailability(html: string): string {
+  for (const m of html.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(m[1]);
+    } catch {
+      continue;
+    }
+    for (const c of Array.isArray(parsed) ? parsed : [parsed]) {
+      const d = c as { "@type"?: string; offers?: { availability?: string } | { availability?: string }[] } | null;
+      if (d?.["@type"] !== "Product") continue;
+      const offer = Array.isArray(d.offers) ? d.offers[0] : d.offers;
+      if (offer?.availability) return offer.availability;
+    }
+  }
+  return "";
+}
+
 export function metaContent(html: string, property: string): string | null {
   // 屬性順序兩種寫法都接受：<meta property="x" content="y"> 與 <meta content="y" property="x">
   const re1 = new RegExp(`<meta[^>]+(?:property|name)="${property}"[^>]+content="([^"]*)"`, "i");

@@ -1,10 +1,11 @@
 import Link from "next/link";
-import { getDb, queryListingsPage } from "@/lib/db/client";
-import { getCachedFacets } from "@/lib/cached-listings";
+import { getCachedFacets, getListingsPage } from "@/lib/cached-listings";
 import { listingsSearchString, parseListingsParams } from "@/lib/listings-query";
 import ListingsBrowser from "../listings-browser";
-import ContentGate from "../content-gate";
+import GateScreen from "../gate-screen";
+import { ageConfirmed } from "@/lib/age-server";
 import SiteHeader, { PAGE_WIDTH, PAGE_GUTTER } from "../site-header";
+import SiteFooter from "../site-footer";
 
 export const dynamic = "force-dynamic";
 
@@ -20,25 +21,30 @@ interface PageProps {
 
 export default async function AdultPage({ searchParams }: PageProps) {
   const query = parseListingsParams(await searchParams, "adult");
-  const db = await getDb();
+  // 還沒聲明年滿 18 歲：只送出聲明畫面，商品資料不查、也不送
+  if (!(await ageConfirmed())) {
+    return (
+      <>
+        <SiteHeader searchPath="/adult" q={query.q} />
+        <GateScreen
+          badge="18+"
+          title="成人專區"
+          description="本區商品含成人內容，僅限年滿 18 歲者瀏覽。"
+        />
+      </>
+    );
+  }
   const [page, facets] = await Promise.all([
-    queryListingsPage(db, query),
+    getListingsPage(query),
     getCachedFacets("adult"),
   ]);
 
   return (
     <>
       <SiteHeader searchPath="/adult" q={query.q} />
-      <ContentGate
-      storageKey="gk-adult-confirmed"
-      badge="18+"
-      title="成人專區"
-      description="本區商品含成人內容，僅限年滿 18 歲者瀏覽。"
-      confirmLabel="我已滿 18 歲"
-    >
       <main className={`mx-auto ${PAGE_WIDTH} ${PAGE_GUTTER} py-10`}>
         <header className="mb-6">
-          <Link href="/" className="text-xs text-sky-400 hover:text-sky-300">
+          <Link href="/" prefetch={false} className="text-xs text-sky-400 hover:text-sky-300">
             ← 返回首頁
           </Link>
           <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-50">
@@ -64,8 +70,9 @@ export default async function AdultPage({ searchParams }: PageProps) {
             facets={facets}
           />
         )}
+
+        <SiteFooter />
       </main>
-      </ContentGate>
     </>
   );
 }

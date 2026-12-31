@@ -46,3 +46,7 @@ next-env.d.ts
 
 data/
 .cache/
+
+# 本機手動跑備份時產生的檔案（加密過，但仍不放進儲存庫）
+/backup/
+*.gkbak

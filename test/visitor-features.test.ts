@@ -1,8 +1,10 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { freshDb } from "./db/helpers";
 import type { Db } from "../lib/db/driver";
-import { upsertListing, recordItemView, getRecentViews, getViewStats, getListingsByIds, taipeiDay, type Listing } from "../lib/db/client";
-import { parseFavorites, toggleFavorite, MAX_FAVORITES } from "../lib/favorites";
+import { upsertListing, getRecentViews, getViewStats, getListingsByIds, taipeiDay, type Listing } from "../lib/db/client";
+import { recordItemViews } from "../lib/db/limits";
+import { parseFavorites, toggleFavorite, MAX_FAVORITES, splitByAge } from "../lib/favorites";
+import { ageCookieString, hasAgeCookie, needsAgeConfirmation } from "../lib/age";
 import { popularityScore } from "../lib/popularity";
 
 const make = (o: Partial<Listing>): Listing => ({
@@ -31,14 +33,15 @@ describe("item views", () => {
 
   it("counts views per item per day, only for public items", async () => {
     const today = new Date("2026-12-20T04:00:00Z");
-    const lastWeek = new Date("2026-12-15T04:00:00Z");
-    const longAgo = new Date("2026-10-01T04:00:00Z");
-    await recordItemView(db, ids[0], today);
-    await recordItemView(db, ids[0], today);
-    await recordItemView(db, ids[0], lastWeek);
-    await recordItemView(db, ids[1], longAgo);
-    await recordItemView(db, ids[2], today); // 待審：不記
-    await recordItemView(db, 999999, today); // 不存在：不記
+    const view = (listingId: number, visitor: string, at: Date) => ({ listingId, visitor, day: taipeiDay(at) });
+    await recordItemViews(db, [
+      view(ids[0], "v1", today),
+      view(ids[0], "v2", today),
+      view(ids[0], "v1", new Date("2026-12-15T04:00:00Z")),
+      view(ids[1], "v1", new Date("2026-10-01T04:00:00Z")),
+      view(ids[2], "v1", today), // 待審：不記
+      view(999999, "v1", today), // 不存在：不記
+    ]);
 
     expect((await db.execute("SELECT COUNT(*) AS n FROM item_views")).rows[0].n).toBe(3);
     const recent = await getRecentViews(db, 30, today);
@@ -59,10 +62,15 @@ describe("item views", () => {
 
 describe("popularity uses real views, capped", () => {
   const base = { name: "某工作室 魯夫", series: null, stockStatus: "preorder" as const, hasImage: true, fullPrice: 5000, otherSellers: 0 };
-  it("adds 4 per view up to 80", () => {
+  it("越多人看分數越高，但越後面加得越少，上限 80", () => {
     const zero = popularityScore(base);
-    expect(popularityScore({ ...base, recentViews: 5 })).toBe(zero + 20);
-    expect(popularityScore({ ...base, recentViews: 5000 })).toBe(zero + 80);
+    const boost = (views: number) => popularityScore({ ...base, recentViews: views }) - zero;
+    expect([0, 6, 30, 126, 5000].map(boost)).toEqual([0, 24, 48, 72, 80]);
+    // 少數幾次點擊推不到頂（原本 20 次就 +80）
+    expect(boost(20)).toBeLessThan(45);
+    // 不會因為多看一次就少分；負數（不該出現）當 0
+    for (let views = 0; views < 400; views++) expect(boost(views + 1)).toBeGreaterThanOrEqual(boost(views));
+    expect(boost(-5)).toBe(0);
   });
 });
 
@@ -77,5 +85,36 @@ describe("favorites", () => {
   it("toggles, newest first", () => {
     expect(toggleFavorite([1, 2], 3)).toEqual([3, 1, 2]);
     expect(toggleFavorite([1, 2], 1)).toEqual([2]);
+  });
+  it("沒聲明過年齡時，性感系與 18+ 的收藏先不顯示（收藏後才被改分級的商品）", () => {
+    const items = [
+      { id: 1, contentRating: "general" },
+      { id: 2, contentRating: "suggestive" },
+      { id: 3, contentRating: "adult" },
+    ];
+    expect(splitByAge(items, false)).toEqual({ shown: [items[0]], held: 2 });
+    expect(splitByAge(items, true)).toEqual({ shown: items, held: 0 });
+    expect(splitByAge([], false)).toEqual({ shown: [], held: 0 });
+  });
+});
+
+describe("年齡聲明的 cookie", () => {
+  it("只有性感系與 18+ 需要聲明", () => {
+    expect(needsAgeConfirmation("general")).toBe(false);
+    expect(needsAgeConfirmation("suggestive")).toBe(true);
+    expect(needsAgeConfirmation("adult")).toBe(true);
+  });
+
+  it("寫進去的字串讀得回來；別的 cookie、別的值、相似的名稱都不算", () => {
+    const written = ageCookieString(true);
+    expect(written).toContain("Secure");
+    expect(written).toContain("SameSite=Lax");
+    expect(written).toContain("Path=/");
+    expect(ageCookieString(false)).not.toContain("Secure");
+    expect(hasAgeCookie(written.split(";")[0])).toBe(true);
+    expect(hasAgeCookie("a=1; gk_age=1; b=2")).toBe(true);
+    for (const other of ["", null, undefined, "gk_age=0", "gk_age=yes", "xgk_age=1", "gk_age=11", "gk_age_old=1"]) {
+      expect(hasAgeCookie(other), String(other)).toBe(false);
+    }
   });
 });

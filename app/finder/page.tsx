@@ -6,7 +6,7 @@ import SiteFooter from "../site-footer";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "用圖片找公仔｜GK 比價" };
+export const metadata = { title: "依作品找公仔｜GK 比價" };
 
 // 引導式尋找：不知道商品名稱 → 先選作品 → 回首頁看該作品全部商品圖
 export default async function FinderPage() {
@@ -20,12 +20,11 @@ export default async function FinderPage() {
       <main className="mx-auto max-w-[1700px] px-4 pb-12 sm:px-6 lg:px-10">
         <header className="pb-6 pt-10">
           <h1 className="mt-2 section-title">
-            不知道名字？用圖片找
+            依作品找
           </h1>
           <p className="mt-2 max-w-lg text-sm leading-relaxed text-slate-400">
-            先選這隻公仔出自哪部作品，再從圖片裡認出它。如果連作品都不確定，
-            可以逐一瀏覽，或{" "}
-            <Link href="/feedback" className="text-sky-400 hover:text-sky-300">
+            不知道商品名字時，先選這隻公仔出自哪部作品，再從列表的圖片裡認出它。如果連作品都不確定，可以逐一瀏覽，或
+            <Link href="/feedback" prefetch={false} className="text-sky-400 hover:text-sky-300">
               描述特徵寄給我們
             </Link>
             幫你找。
@@ -37,6 +36,7 @@ export default async function FinderPage() {
             <Link
               key={name}
               href={`/?series=${encodeURIComponent(name)}`}
+              prefetch={false}
               className="glass glass-hover group overflow-hidden rounded-xl"
             >
               <div className="relative aspect-[4/3] overflow-hidden card-photo">
@@ -55,7 +55,7 @@ export default async function FinderPage() {
                 )}
                 <div className="absolute inset-x-0 bottom-0 border-t-[2.5px] border-[#111] bg-white px-3 py-1.5">
                   <p className="text-sm font-black text-slate-50">{name}</p>
-                  <p className="text-[11px] text-slate-500">{count} 件商品</p>
+                  <p className="text-xs text-slate-500">{count} 件商品</p>
                 </div>
               </div>
             </Link>
@@ -63,10 +63,11 @@ export default async function FinderPage() {
           {otherCount > 0 && (
             <Link
               href="/"
+              prefetch={false}
               className="glass glass-hover flex aspect-[4/3] flex-col items-center justify-center rounded-xl text-center"
             >
               <p className="text-sm font-semibold text-slate-200">其他／不確定</p>
-              <p className="mt-1 text-[11px] text-slate-500">瀏覽全部 {overview.total} 件</p>
+              <p className="mt-1 text-xs text-slate-500">瀏覽全部 {overview.total} 件</p>
             </Link>
           )}
         </div>

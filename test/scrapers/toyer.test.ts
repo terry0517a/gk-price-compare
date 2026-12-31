@@ -36,7 +36,8 @@ describe("toyer parseProductPage", () => {
 
     expect(product.name).toContain("神隱");
     expect(product.price).toBe(820);
-    expect(product.stockStatus).toBe("preorder");
+    // 這一頁是已截止的預購：版本庫存 empty、JSON-LD OutOfStock，不能下單
+    expect(product.stockStatus).toBe("sold_out");
     expect(product.imageUrl).toMatch(/^https:\/\//);
   });
 
@@ -63,6 +64,11 @@ describe("toyer parseProductPage", () => {
   it("extracts the JSON-LD description", () => {
     const product = parseProductPage(productFixture);
     expect(product.description).toContain("已含進口稅金");
+  });
+
+  it("marks 預購 items as preorder only while they can still be ordered", () => {
+    const open = productFixture.replaceAll('"availability":"OutOfStock"', '"availability":"InStock"');
+    expect(parseProductPage(open).stockStatus).toBe("preorder");
   });
 
   it("marks 結單 items as sold_out even if the name also says 預購", () => {

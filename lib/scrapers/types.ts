@@ -18,6 +18,15 @@ export interface ScrapedProduct {
   variants: ProductVariant[] | null;
 }
 
+// 頁面讀得到、但裡面沒有商品資料：多半是商品已下架（店家改放別的內容）。
+// 整家店同時都這樣則是店家改版，由呼叫端看比例判斷（lib/price-reparse.ts）
+export class NoProductDataError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NoProductDataError";
+  }
+}
+
 // 店家對「售罄、結單、代購請聊聊」的商品常標一個佔位價（99999、0、1…），那不是售價：
 // 入庫後會被當成真實價格顯示，還會在「高價優先」排序時擠到最前面（2026-12-09 Terry 發現）
 // 9999 於 2026-12-20 加入：59 件公開商品標 9999，幾乎都是「受鑿／代購請聊聊」

@@ -5,6 +5,9 @@ import Link from "next/link";
 export const PAGE_WIDTH = "max-w-[1700px]";
 export const PAGE_GUTTER = "px-4 sm:px-6 lg:px-10";
 
+// 導覽連結：手機上每個至少 40×40，手指才點得到
+const NAV_LINK = "flex min-h-10 min-w-10 items-center justify-center px-1 transition sm:px-1.5";
+
 // 全站共用頂欄（StockX 式）：LOGO｜置中大搜尋框｜分區入口。
 // 橫跨整個視窗，放在各頁 <main> 之外；內容本身仍以 PAGE_WIDTH 置中。
 // 搜尋送出後回到首頁以 ?q= 過濾；點 LOGO 回到未篩選的首頁
@@ -12,9 +15,9 @@ export const PAGE_GUTTER = "px-4 sm:px-6 lg:px-10";
 // q：目前的搜尋字，留在搜尋框裡方便修改
 export default function SiteHeader({ searchPath = "/", q = "" }: { searchPath?: string; q?: string }) {
   return (
-    <header className={`site-header w-full py-3 ${PAGE_GUTTER}`}>
-      <div className={`mx-auto flex flex-wrap items-center gap-x-4 gap-y-2.5 py-1 sm:flex-nowrap ${PAGE_WIDTH}`}>
-      <Link href="/" className="flex shrink-0 items-center gap-2.5 transition hover:opacity-80">
+    <header className={`site-header w-full py-2 sm:py-3 ${PAGE_GUTTER}`}>
+      <div className={`mx-auto flex flex-wrap items-center gap-x-1 gap-y-1.5 sm:flex-nowrap sm:gap-x-4 sm:py-1 ${PAGE_WIDTH}`}>
+      <Link href="/" prefetch={false} className="flex min-h-10 shrink-0 items-center gap-2.5 transition hover:opacity-80">
         <span className="logo"><b>GK</b>比價</span>
       </Link>
 
@@ -25,24 +28,24 @@ export default function SiteHeader({ searchPath = "/", q = "" }: { searchPath?: 
           defaultValue={q}
           key={q}
           placeholder="搜尋商品、角色、作品、工作室…"
-          className="glass w-full rounded-lg px-4 py-2.5 text-base text-slate-100 placeholder-slate-500 outline-none focus:border-sky-400/50 sm:mx-auto sm:block sm:max-w-xl sm:text-sm"
+          className="glass w-full rounded-lg px-4 py-2.5 text-base text-[#111] caret-[#111] placeholder-[#666] outline-none focus:border-sky-400/50 sm:mx-auto sm:block sm:max-w-xl sm:text-sm"
         />
       </form>
 
-      <nav className="ml-auto flex shrink-0 items-center gap-4 text-xs sm:ml-0">
-        <Link href="/favorites" className="py-2 text-slate-400 transition hover:text-slate-200">
+      <nav className="ml-auto flex shrink-0 items-center text-[13px] sm:ml-0 sm:gap-1 sm:text-xs">
+        <Link href="/favorites" prefetch={false} className={`${NAV_LINK} text-slate-400 hover:text-slate-200`}>
           收藏
         </Link>
-        <Link href="/feedback" className="py-2 text-slate-400 transition hover:text-slate-200">
+        <Link href="/feedback" prefetch={false} className={`${NAV_LINK} text-slate-400 hover:text-slate-200`}>
           聯絡
         </Link>
-        <Link href="/decor" className="py-2 text-slate-400 transition hover:text-slate-200">
+        <Link href="/decor" prefetch={false} className={`${NAV_LINK} text-slate-400 hover:text-slate-200`}>
           框畫・周邊
         </Link>
-        <Link href="/spicy" className="py-2 text-slate-400 transition hover:text-slate-200">
+        <Link href="/spicy" prefetch={false} className={`${NAV_LINK} text-slate-400 hover:text-slate-200`}>
           性感系
         </Link>
-        <Link href="/adult" className="py-2 text-amber-400/80 transition hover:text-amber-300">
+        <Link href="/adult" prefetch={false} className={`${NAV_LINK} text-amber-400/80 hover:text-amber-300`}>
           18+
         </Link>
       </nav>

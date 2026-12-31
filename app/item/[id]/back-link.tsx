@@ -9,7 +9,7 @@ export default function BackLink({ fallback }: { fallback: string }) {
   const router = useRouter();
   return (
     <Link
-      href={fallback}
+      href={fallback} prefetch={false}
       onClick={(event) => {
         // 列表元件載入時會留下記號；新分頁直接開商品連結時 history 只有一筆，不會誤退到站外
         let fromList = false;

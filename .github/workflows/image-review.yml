@@ -4,18 +4,21 @@
 name: Image review
 
 on:
-  # 每日抓取、目錄補抓跑完就接著審，新商品當天就會公開
+  # 每日抓取、夜間目錄工作跑完就接著審，新商品當天就會公開
   workflow_run:
-    workflows: ["Daily scrape", "Catalog backfill"]
+    workflows: ["Daily scrape", "Nightly catalog"]
     types: [completed]
   # 另外每天固定跑一次，消化積壓（例如店家換圖、前一次沒跑完）
   schedule:
-    - cron: "0 20 * * *"   # UTC 20:00 ＝ 台北 04:00
+    - cron: "23 20 * * *"   # UTC 20:23 ＝ 台北 04:23
   workflow_dispatch:
     inputs:
       limit:
         description: "最多審幾件（預設 12000）"
         required: false
+
+permissions:
+  contents: read
 
 # 同一時間只跑一個：兩個同時跑會重複看同一批圖
 concurrency:
@@ -27,13 +30,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 330
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: npm ci
       # 模型約 380MB：快取起來，不必每次重新下載
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: .cache/image-review
           key: image-review-wd-vit-tagger-v3
@@ -42,3 +45,13 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           INPUT_LIMIT: ${{ inputs.limit || '12000' }}
         run: npx tsx scripts/review-images.ts "--limit=$INPUT_LIMIT" --minutes=300
+      # 通知網站資料更新了：清掉入口頁的快取並預先重建（資料和上次一樣會自動略過）。
+      # 每日抓取、夜間目錄工作跑完都會接著跑這支審核，所以只在這裡通知一次就涵蓋全部流程。
+      # 審核那一步失敗也照樣通知；通知失敗不影響這次執行的結果（連續失敗時網站的看門狗會寄信）
+      - name: Tell the website the data changed
+        if: ${{ always() }}
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: npx tsx scripts/notify-site.ts

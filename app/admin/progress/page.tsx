@@ -42,13 +42,13 @@ export default async function ProgressPage() {
         <AutoRefresh />
         <header className="pb-6 pt-10">
           <p className="overline-label">
-            <Link href="/admin" className="hover:text-sky-300">Admin</Link> / Progress
+            <Link href="/admin" prefetch={false} className="hover:text-sky-300">Admin</Link> / Progress
           </p>
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-50">
             全目錄回填進度
           </h1>
           <p className="mt-2 text-sm text-slate-400">
-            每晚 01:30（台北）自動抓一批。本頁每 60 秒自動更新。
+            由 GitHub Actions 排程自動抓取，實際開始時間可能比排定時間晚。本頁每 60 秒自動更新。
           </p>
           <AdminNav current="/admin/progress" />
         </header>
@@ -69,7 +69,7 @@ export default async function ProgressPage() {
           </div>
           <div className="stat-card">
             <p className="stat-value text-xl font-semibold text-amber-400">{totalPending.toLocaleString()}</p>
-            <p className="text-[11px] text-slate-500">待人工審核（隱藏中）</p>
+            <p className="text-[11px] text-slate-500">待自動審核（隱藏中）</p>
           </div>
           <div className="stat-card">
             <p className="stat-value text-xl font-semibold text-slate-300">{inZones.toLocaleString()}</p>

@@ -1,7 +1,7 @@
 // SCC 玩具屋（scctoys.com.tw）：Shopline 平台。
 // 分類頁是前端渲染，靜態 HTML 沒有商品連結；改用 sitemap.xml（兩萬八千多筆、含 lastmod）
 // 取最近異動的商品。商品頁有 schema.org Product JSON-LD；訂金／全款版本在內嵌的 product JSON。
-import { normalizeDescription, normalizeVariants, type ProductVariant, type ScrapedProduct } from "./types";
+import { NoProductDataError, normalizeDescription, normalizeVariants, type ProductVariant, type ScrapedProduct } from "./types";
 import { findProductJsonLd, metaContent } from "./jsonld";
 import { newestByLastmod, parseSitemapEntries, parseSitemapIndex } from "./sitemap";
 
@@ -58,7 +58,7 @@ function extractVariants(html: string): ProductVariant[] | null {
 
 export function parseProductPage(html: string): ScrapedProduct {
   const data = findProductJsonLd(html);
-  if (!data) throw new Error("Could not find Product JSON-LD on page");
+  if (!data) throw new NoProductDataError("Could not find Product JSON-LD on page");
 
   let stockStatus: ScrapedProduct["stockStatus"];
   if (data.name.includes("預購")) {

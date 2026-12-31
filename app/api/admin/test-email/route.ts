@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isAdminRequest } from "@/lib/admin-auth";
 import {
   buildFeedbackEmail,
   isEmailConfigured,
@@ -16,13 +17,17 @@ const RESEND_API = "https://api.resend.com/emails";
 // GET  /api/admin/test-email?id=<emailId>  → 查某封信的投遞結果
 // POST /api/admin/test-email               → 寄一封測試信並回查狀態
 export async function GET(request: NextRequest) {
+  if (!isAdminRequest(request.headers)) {
+    return new NextResponse("Not Found", { status: 404 });
+  }
   const apiKey = process.env.RESEND_API_KEY?.trim();
   if (!apiKey) {
     return NextResponse.json({ ok: false, error: "未設定 RESEND_API_KEY" }, { status: 400 });
   }
-  const id = request.nextUrl.searchParams.get("id");
-  if (!id) {
-    return NextResponse.json({ ok: false, error: "請提供 ?id=" }, { status: 400 });
+  const id = request.nextUrl.searchParams.get("id") ?? "";
+  // 只接受信件編號的格式：這個值會接在寄信服務的網址後面，不檢查的話可以拿來查別的東西
+  if (!/^[0-9a-f-]{8,64}$/i.test(id)) {
+    return NextResponse.json({ ok: false, error: "請提供有效的 ?id=" }, { status: 400 });
   }
   const res = await fetch(`${RESEND_API}/${id}`, {
     headers: { Authorization: `Bearer ${apiKey}` },
@@ -32,13 +37,16 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  if (!isAdminRequest(request.headers)) {
+    return new NextResponse("Not Found", { status: 404 });
+  }
   if (!isEmailConfigured()) {
     return NextResponse.json({ ok: false, error: "尚未設定任何寄信管道" }, { status: 400 });
   }
 
   const provider = pickProvider();
-  // 可用 ?to= 指定收件者（驗證收件人限制時很有用）
-  const to = request.nextUrl.searchParams.get("to") || notifyTo();
+  // 收件人固定是站長信箱：不能讓這支變成「用本站名義寄信給任何人」的工具
+  const to = notifyTo();
   const { subject, text } = buildFeedbackEmail(
     "issue",
     "【診斷】這是一封寄信功能測試信。",
@@ -76,7 +84,7 @@ export async function POST(request: NextRequest) {
     const apiKey = process.env.RESEND_API_KEY?.trim();
     if (!apiKey) {
       return NextResponse.json(
-        { ok: false, provider, error: "僅設定了 Gmail SMTP；Render 免費方案封鎖 SMTP，線上無法寄送" },
+        { ok: false, provider, error: "僅設定了 Gmail SMTP，這支診斷只支援 Brevo 與 Resend" },
         { status: 400 },
       );
     }

@@ -10,6 +10,9 @@ import { listingsSearchString, MAX_OFFSET, PAGE_SIZE } from "@/lib/listings-quer
 import { STOCK_LABELS, STOCK_STYLES } from "@/lib/stock-ui";
 import { displayName } from "@/lib/display-name";
 import PriceTag from "./price-tag";
+import CardFavorite from "./card-favorite";
+import { useFavorites } from "./favorite-button";
+import { useListRestore } from "./use-list-restore";
 
 // 篩選、搜尋、排序都由伺服器處理：換條件＝導到新網址重新渲染第一頁，
 // 「載入更多」向 /api/listings 取下一頁接在後面（不再一次拿全部商品）
@@ -17,7 +20,7 @@ export default function ListingsBrowser({
   basePath,
   query,
   initialItems,
-  total,
+  total: initialTotal,
   facets,
 }: {
   basePath: string;
@@ -28,6 +31,15 @@ export default function ListingsBrowser({
 }) {
   const router = useRouter();
   const [items, setItems] = useState(initialItems);
+  const [total, setTotal] = useState(initialTotal);
+  const restoreSettled = useListRestore(
+    `${basePath}${listingsSearchString(query)}`,
+    items,
+    total,
+    setItems,
+    setTotal,
+  );
+  const favorites = useFavorites();
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
   // 父層以篩選條件當 key：換條件時元件整個重掛，舊條件「載入更多」晚回來的結果
@@ -37,6 +49,8 @@ export default function ListingsBrowser({
   const includeUnavailable = query.includeUnavailable === true;
   const hasFilter = q !== "" || distributor !== "" || stock !== "" || series !== "";
   const stockCounts = new Map(facets.stock);
+  // 選單件數是全站的統計，不會跟著搜尋字變；搜尋中顯示只會誤導
+  const showCounts = q === "";
   // 指定代理商時列表不合併同款，卡片就照那一家自己的價格顯示
   const merged = (l: ListingSummary) => distributor === "" && l.groupSellers > 1;
 
@@ -73,12 +87,12 @@ export default function ListingsBrowser({
   const prefetched = useRef<{ offset: number; page: Promise<ListingSummary[]> } | null>(null);
   const hasMore = total > items.length;
   useEffect(() => {
-    if (!hasMore || prefetched.current?.offset === items.length) return;
+    if (!hasMore || !restoreSettled || prefetched.current?.offset === items.length) return;
     const page = fetchPage(items.length);
     // 失敗留到真的按下去時再處理（那時會重抓一次），這裡只避免未處理的錯誤訊息
     page.catch(() => {});
     prefetched.current = { offset: items.length, page };
-  }, [hasMore, items.length, fetchPage]);
+  }, [hasMore, items.length, fetchPage, restoreSettled]);
 
   const loadMore = async () => {
     const offset = items.length;
@@ -108,7 +122,7 @@ export default function ListingsBrowser({
           <button
             type="button"
             onClick={() => navigate({ q: "" })}
-            className="glass flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm text-sky-300 transition hover:border-sky-400/50"
+            className="glass flex min-h-10 items-center gap-1.5 rounded-lg px-3 py-2 text-sm text-sky-300 transition hover:border-sky-400/50"
           >
             搜尋「{q}」 <span aria-hidden>✕</span>
           </button>
@@ -123,7 +137,8 @@ export default function ListingsBrowser({
             <option value="">代理商</option>
             {facets.distributors.map(([id, count]) => (
               <option key={id} value={id}>
-                {distributorLabel(id)}（{count}）
+                {distributorLabel(id)}
+                {showCounts && `（${count}）`}
               </option>
             ))}
           </select>
@@ -136,7 +151,8 @@ export default function ListingsBrowser({
             <option value="">狀態</option>
             {(Object.keys(STOCK_LABELS) as StockStatus[]).map((status) => (
               <option key={status} value={status}>
-                {STOCK_LABELS[status]}（{stockCounts.get(status) ?? 0}）
+                {STOCK_LABELS[status]}
+                {showCounts && `（${stockCounts.get(status) ?? 0}）`}
               </option>
             ))}
           </select>
@@ -149,7 +165,8 @@ export default function ListingsBrowser({
             <option value="">作品</option>
             {facets.series.map(([name, count]) => (
               <option key={name} value={name}>
-                {name}（{count}）
+                {name}
+                {showCounts && `（${count}）`}
               </option>
             ))}
           </select>
@@ -167,7 +184,7 @@ export default function ListingsBrowser({
         </div>
         {/* 指定了庫存狀態時這個開關沒有作用，不顯示 */}
         {stock === "" && (
-          <label className="flex cursor-pointer select-none items-center gap-2 py-2 text-xs font-bold text-slate-400">
+          <label className="flex cursor-pointer select-none items-center gap-2 py-2.5 text-xs font-bold text-slate-400">
             <input
               type="checkbox"
               className="h-5 w-5 accent-[#e60012]"
@@ -186,7 +203,7 @@ export default function ListingsBrowser({
             <button
               type="button"
               onClick={() => navigate({ q: "", distributor: "", stock: "", series: "" })}
-              className="mt-3 text-sm text-sky-400 hover:text-sky-300"
+              className="mt-2 min-h-10 px-3 text-sm text-sky-400 hover:text-sky-300"
             >
               清除篩選條件
             </button>
@@ -202,9 +219,9 @@ export default function ListingsBrowser({
             {items.map((listing) => (
               <li
                 key={listing.id}
-                className="glass glass-hover group overflow-hidden rounded-xl"
+                className="card glass glass-hover group relative overflow-hidden rounded-xl"
               >
-                <Link href={`/item/${listing.id}`} className="block">
+                <Link href={`/item/${listing.id}`} prefetch={false} className="card-link block">
                   <div className="relative aspect-square overflow-hidden card-photo">
                     {listing.imageUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
@@ -227,11 +244,11 @@ export default function ListingsBrowser({
                   </div>
 
                   <div className="p-3 sm:p-4">
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-xs text-slate-500">
                       {merged(listing) ? `${listing.groupSellers} 家代理商` : distributorLabel(listing.distributor)}
                       {listing.series && <span> · {listing.series}</span>}
                       {versionCount(listing.variants) > 0 && (
-                        <span className="ml-1.5 whitespace-nowrap rounded border border-sky-400/30 px-1.5 py-px text-[10px] text-sky-400">
+                        <span className="ml-1.5 whitespace-nowrap rounded border border-sky-400/30 px-1.5 py-px text-xs text-sky-400">
                           {versionCount(listing.variants)} 個版本
                         </span>
                       )}
@@ -243,6 +260,7 @@ export default function ListingsBrowser({
                     <PriceTag listing={listing} size="md" className="mt-2 min-h-[3.25rem]" grouped={merged(listing)} />
                   </div>
                 </Link>
+                <CardFavorite id={listing.id} ids={favorites} name={displayName(listing.name)} />
               </li>
             ))}
           </ul>

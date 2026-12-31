@@ -1,0 +1,87 @@
+# 夜間目錄工作：先補抓還沒收錄的商品，再輪替重抓既有商品，最後統一整理。
+# 原本是兩個獨立排程（catalog-backfill、price-rescrape），GitHub 實際啟動時間會漂移 4–7 小時，
+# 兩個常常互相重疊、同時抓同一家店；合併成前後兩個 job 就不會了。
+# 在 GitHub Actions 直接執行腳本、寫入 Neon，不經過網站。
+name: Nightly catalog
+
+on:
+  schedule:
+    # UTC 17:43 ＝ 台北 01:43（深夜離峰，對店家更禮貌）。避開整點與半點：那時最容易延遲或被丟棄
+    - cron: "43 17 * * *"
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "要跑哪一段"
+        required: false
+        type: choice
+        options: [both, backfill, rescrape]
+        default: both
+      distributor:
+        description: "只跑某一家（留空＝全部並行）"
+        required: false
+        default: ""
+      batch:
+        description: "補抓：每家本批數量"
+        required: false
+        default: "250"
+      rescrape_batch:
+        description: "重抓：每家本批數量"
+        required: false
+        default: "6000"
+
+permissions:
+  contents: read
+
+# 同一時間只跑一個：手動與排程撞在一起會把同一批頁面抓兩次。後來的排隊，不取消正在跑的
+concurrency:
+  group: nightly-catalog
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    if: github.event_name == 'schedule' || inputs.job != 'rescrape'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Run backfill batch
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          INPUT_DISTRIBUTOR: ${{ inputs.distributor }}
+          INPUT_BATCH: ${{ inputs.batch || '250' }}
+          # 後面還有重抓時，整理留給重抓的結尾做一次就好（每次整理都要讀完整個資料庫，吃免費流量）
+          RESCRAPE_FOLLOWS: ${{ vars.PRICE_RESCRAPE_ENABLED == 'true' && inputs.job != 'backfill' }}
+        run: |
+          ARGS=("--batch=$INPUT_BATCH")
+          if [ -n "$INPUT_DISTRIBUTOR" ]; then ARGS+=("--distributor=$INPUT_DISTRIBUTOR"); fi
+          if [ "$RESCRAPE_FOLLOWS" = "true" ]; then ARGS+=("--skip-enrich"); fi
+          npx tsx scripts/backfill-catalog.ts "${ARGS[@]}"
+
+  rescrape:
+    needs: backfill
+    # 需要儲存庫變數 PRICE_RESCRAPE_ENABLED=true 才會執行。
+    # 補抓失敗或被跳過時照樣重抓：既有商品的價格與庫存不該被新商品的問題拖累
+    if: >-
+      ${{ !cancelled() && vars.PRICE_RESCRAPE_ENABLED == 'true'
+      && (github.event_name == 'schedule' || inputs.job != 'backfill') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Rescrape a batch per distributor, then rebuild matches and price snapshots
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          INPUT_DISTRIBUTOR: ${{ inputs.distributor }}
+          INPUT_BATCH: ${{ inputs.rescrape_batch || '6000' }}
+        run: |
+          ARGS=("--batch=$INPUT_BATCH" "--minutes=240")
+          if [ -n "$INPUT_DISTRIBUTOR" ]; then ARGS+=("--distributor=$INPUT_DISTRIBUTOR"); fi
+          npx tsx scripts/rescrape-prices.ts "${ARGS[@]}"

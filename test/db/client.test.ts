@@ -12,8 +12,6 @@ import {
   setManualRating,
   setFeatured,
   insertFeedback,
-  submitFeedback,
-  FEEDBACK_MAX_PER_WINDOW,
   listFeedback,
   getComparablePairs,
   getListingsSummary,
@@ -27,6 +25,7 @@ import {
   listBackfillProgress,
   getListingCounts,
   replaceAllMatches,
+  setGroups,
   retryOnStaleSocket,
   ensureSchema,
   isWriteBlocked,
@@ -301,6 +300,10 @@ describe("db client", () => {
       { listingId: b.id, matchedListingId: a.id, score: 0.8 },
     ]);
 
+    // 還沒併成同一組：首頁寫的價差點進去會對不起來，不列
+    expect(await getComparablePairs(db)).toHaveLength(0);
+
+    await setGroups(db, [a.id, b.id].map((id) => ({ id, leadId: b.id, sellers: 1, minPrice: null })));
     const pairs = await getComparablePairs(db);
     expect(pairs).toHaveLength(1);
     expect(pairs[0].a.id).toBe(a.id);
@@ -318,10 +321,25 @@ describe("db client", () => {
       { listingId: a.id, matchedListingId: b.id, score: 0.9 },
       { listingId: a.id, matchedListingId: c.id, score: 0.8 },
     ]);
+    await setGroups(db, [a.id, b.id, c.id].map((id) => ({ id, leadId: c.id, sellers: 1, minPrice: null })));
 
     const pairs = await getComparablePairs(db);
     expect(pairs.map((p) => [p.a.id, p.b.id])).toEqual([[a.id, c.id]]);
     expect(pairs[0].a.fullPrice).toBe(9120);
+  });
+
+  it("getComparablePairs puts buyable pairs with a real price difference first", async () => {
+    // 分數最高的多半是價格一模一樣的，首頁「現省多少」只取前幾百對，不能被它們佔滿
+    const shops = ["toystation", "toyer", "gknation", "onegotoys", "kytoyscollection", "jigk"];
+    const prices = [1000, 1000, 5000, 4500, 9000, 7000];
+    for (const [i, distributor] of shops.entries()) {
+      await upsertListing(db, makeListing({ distributor, name: i === 4 ? "【已結單】商品" : "商品", price: prices[i], fullPrice: prices[i] }));
+    }
+    const ids = (await getAllListings(db)).map((l) => l.id).sort((x, y) => x - y);
+    const couples = [[0, 1, 1], [2, 3, 0.95], [4, 5, 0.95]];
+    await replaceAllMatches(db, couples.map(([x, y, score]) => ({ listingId: ids[x], matchedListingId: ids[y], score })));
+    await setGroups(db, couples.flatMap(([x, y]) => [x, y].map((k) => ({ id: ids[k], leadId: ids[x], sellers: 1, minPrice: null }))));
+    expect((await getComparablePairs(db)).map((p) => p.a.id)).toEqual([ids[2], ids[0], ids[4]]);
   });
 
   it("tracks backfill progress per distributor (upsert semantics)", async () => {
@@ -418,20 +436,6 @@ describe("db client", () => {
       expect(row.contentRating).toBe("adult");
       expect(row.ratingSource).toBe("manual");
     }
-  });
-
-  it("throttles floods and ignores duplicate feedback", async () => {
-    const now = new Date("2026-12-20T10:00:00.000Z");
-    expect(await submitFeedback(db, "價格錯了", null, "issue", now)).toBe("saved");
-    expect(await submitFeedback(db, "價格錯了", null, "issue", now)).toBe("duplicate");
-    for (let i = 0; i < FEEDBACK_MAX_PER_WINDOW - 1; i++) {
-      expect(await submitFeedback(db, `灌水 ${i}`, null, "issue", now)).toBe("saved");
-    }
-    expect(await submitFeedback(db, "再一則", null, "issue", now)).toBe("throttled");
-    // 過了時間窗就恢復
-    const later = new Date(now.getTime() + 11 * 60 * 1000);
-    expect(await submitFeedback(db, "再一則", null, "issue", later)).toBe("saved");
-    expect(await listFeedback(db)).toHaveLength(FEEDBACK_MAX_PER_WINDOW + 1);
   });
 
   it("stores and lists feedback newest-first with categories", async () => {
@@ -640,6 +644,23 @@ describe("getHomeSections", () => {
     expect(sections.backdropImages).toHaveLength(2);
     expect(sections.backdropImages[1]).toBe("https://img/c.jpg");
     expect(["https://img/a.jpg", "https://img/b.jpg"]).toContain(sections.backdropImages[0]);
+  });
+
+  it("站長推薦與剛上架只放現在買得到的：售完、已結單的不出現", async () => {
+    const db = await freshDb();
+    await upsertListing(db, makeListing({ name: "推薦 還買得到", isFeatured: true }));
+    await upsertListing(db, makeListing({ name: "推薦 已售完", isFeatured: true, stockStatus: "sold_out" }));
+    await upsertListing(db, makeListing({ name: "推薦 預購已結單", isFeatured: true, stockStatus: "preorder" }));
+    await upsertListing(db, makeListing({ name: "最新 還買得到", scrapedAt: "2026-12-05T00:00:00.000Z" }));
+    await upsertListing(db, makeListing({ name: "最新 已售完", stockStatus: "sold_out", scrapedAt: "2026-12-06T00:00:00.000Z" }));
+
+    const sections = await getHomeSections(db, []);
+    expect(sections.featured.map((l) => l.name)).toEqual(["推薦 還買得到"]);
+    const newest = sections.newest.map((l) => l.name);
+    expect(newest).toContain("最新 還買得到");
+    expect(newest).not.toContain("最新 已售完");
+    expect(newest).not.toContain("推薦 已售完");
+    expect(newest).not.toContain("推薦 預購已結單");
   });
 });
 

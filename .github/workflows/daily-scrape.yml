@@ -1,14 +1,14 @@
 # 每天自動抓取各代理商最新一批商品的價格與庫存（全自動網站的第一根支柱）。
-# 時間：UTC 02:00 ＝ 台北 10:00；也可在 GitHub Actions 頁面手動觸發。
+# 時間：UTC 02:17 ＝ 台北 10:17（避開整點，那時最容易延遲或被丟棄）；也可在 GitHub Actions 頁面手動觸發。
 #
 # 直接在 Actions 內執行抓取腳本、寫入 Neon，不經過網站：
 # 網站（Vercel）只負責讀資料庫，抓取不受 serverless 函式的時間限制，
-# 也不需要先把網站叫醒。與每晚的 catalog-backfill 同一種跑法。
+# 也不需要先把網站叫醒。與每晚的 nightly-catalog 同一種跑法。
 name: Daily scrape
 
 on:
   schedule:
-    - cron: "0 2 * * *"
+    - cron: "17 2 * * *"
   workflow_dispatch:
     inputs:
       limit:
@@ -16,17 +16,26 @@ on:
         required: false
         default: "30"
 
+permissions:
+  contents: read
+
+# 同一時間只跑一個；後來的排隊，不取消正在跑的
+concurrency:
+  group: daily-scrape
+  cancel-in-progress: false
+
 jobs:
   scrape:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: npm ci
       - name: Scrape all distributors, then rebuild tags, matches and price snapshots
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: npx tsx scripts/scrape.ts --limit=${{ inputs.limit || '30' }}
+          INPUT_LIMIT: ${{ inputs.limit || '30' }}
+        run: npx tsx scripts/scrape.ts "--limit=$INPUT_LIMIT"

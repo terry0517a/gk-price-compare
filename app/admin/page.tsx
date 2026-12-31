@@ -22,7 +22,7 @@ export default async function AdminPage() {
     {
       href: "/admin/review",
       title: "商品審核",
-      desc: "看圖放行新商品、調整分級與精選",
+      desc: "商品由程式自動審核分級；需要時可在這裡手動調整與精選",
       stat: `${pending.toLocaleString()} 件待審`,
       hot: pending > 0,
     },
@@ -53,7 +53,7 @@ export default async function AdminPage() {
 
         <div className="grid gap-3 sm:grid-cols-3">
           {cards.map((c) => (
-            <Link key={c.href} href={c.href} className="glass glass-hover rounded-xl p-5">
+            <Link key={c.href} href={c.href} prefetch={false} className="glass glass-hover rounded-xl p-5">
               <p className="font-semibold text-slate-100">{c.title}</p>
               <p className="mt-1 text-xs leading-relaxed text-slate-500">{c.desc}</p>
               <p className={`mt-3 text-sm font-semibold ${c.hot ? "text-amber-400" : "text-sky-400"}`}>
@@ -88,7 +88,7 @@ export default async function AdminPage() {
               <ol className="mt-2 space-y-1 text-sm">
                 {views.top.map((t) => (
                   <li key={t.id} className="flex justify-between gap-3">
-                    <Link href={`/item/${t.id}`} className="truncate text-sky-400 hover:text-sky-300">
+                    <Link href={`/item/${t.id}`} prefetch={false} className="truncate text-sky-400 hover:text-sky-300">
                       {displayName(t.name)}
                     </Link>
                     <span className="shrink-0 text-slate-400">{t.views} 次</span>

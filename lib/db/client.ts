@@ -2,11 +2,23 @@ import type { ContentRating } from "../matching";
 import { UNAVAILABLE_PATTERN } from "../popularity";
 import { PLACEHOLDER_PRICES, type ProductVariant } from "../scrapers/types";
 import { wrapConnection, type Db } from "./driver";
+import { DB_SLOT_MS, markDbAwake } from "../db-activity";
 import { connectPostgres } from "./postgres";
 import { SCHEMA_SQL, SCHEMA_VERSION } from "./schema";
-import { stricterRatingSql } from "../image-review";
+import { SCORES_VERSION, stricterRatingSql, type ImageRating } from "../image-review";
+import {
+  computeRerates,
+  isExplicitChildName,
+  SAME_ITEM_SCORE,
+  type RatingPair,
+  type RerateChange,
+  type RerateRow,
+} from "../rerate";
+import type { Queryable } from "./driver";
 import { displayName } from "../display-name";
-import { DECOR_PATTERN, type ProductKind } from "../product-kind";
+import { decorSql, type ProductKind } from "../product-kind";
+import { isHttpUrl, normalizeSourceUrl } from "../source-url";
+import { buildSearchTerms } from "../search-normalize";
 
 export type { Db } from "./driver";
 
@@ -118,10 +130,47 @@ export function databaseUrl(): string | null {
   return url || null;
 }
 
-let defaultDb: Promise<Db> | null = null;
+// 每次真的送出查詢時：記下「資料庫現在醒著」，並在 db_slots 記下這個 5 分鐘區間有用到資料庫
+// （每個區間只多寫一次）。看門狗用它估算本月用掉多少免費時數。
+// 直接改掉同一個物件的方法、不另外包一層：其他地方是用物件本身來認「這是哪一個連線」的
+function trackActivity(db: Db): Db {
+  const execute = db.execute.bind(db);
+  const batch = db.batch.bind(db);
+  const transaction = db.transaction.bind(db);
+  let lastSlot = -1;
+  const note = async () => {
+    const now = Date.now();
+    markDbAwake(now);
+    const slot = Math.floor(now / DB_SLOT_MS);
+    if (slot === lastSlot || isWriteBlocked(db)) return;
+    lastSlot = slot;
+    try {
+      await execute({ sql: "INSERT INTO db_slots (slot) VALUES (?) ON CONFLICT DO NOTHING", args: [slot] });
+    } catch {
+      // 記帳失敗不能影響正事
+    }
+  };
+  db.execute = async (stmt) => {
+    await note();
+    return execute(stmt);
+  };
+  db.batch = async (stmts) => {
+    await note();
+    return batch(stmts);
+  };
+  db.transaction = async (fn) => {
+    await note();
+    return transaction(fn);
+  };
+  return db;
+}
+
+// 掛在 globalThis 而不是模組變數：開發模式下「頁面」和「API」是分開打包的兩份程式，
+// 各自有一份模組變數。內嵌資料庫（PGlite）開兩份的話，API 寫進去的資料頁面永遠看不到
+const globalForDb = globalThis as typeof globalThis & { __gkDefaultDb?: Promise<Db> | null };
 
 export function getDb(): Promise<Db> {
-  if (!defaultDb) {
+  if (!globalForDb.__gkDefaultDb) {
     const url = databaseUrl();
     // 線上（Vercel）與排程（GitHub Actions）沒設定就直接失敗：
     // 不能悄悄改用內嵌資料庫，否則抓取會「成功」寫進一個跑完就消失的地方
@@ -129,13 +178,14 @@ export function getDb(): Promise<Db> {
       return Promise.reject(new Error("沒有設定 DATABASE_URL（Neon 連線網址）"));
     }
     // 本機沒設定：用內嵌資料庫（存在 data/pglite），不會碰到線上資料
-    defaultDb = createDb(url ?? "pglite:data/pglite");
+    const created = createDb(url ?? "pglite:data/pglite").then(trackActivity);
+    globalForDb.__gkDefaultDb = created;
     // 失敗的 Promise 不能快取，否則一次暫時性斷線會讓之後每個請求都永久失敗
-    defaultDb.catch(() => {
-      defaultDb = null;
+    created.catch(() => {
+      if (globalForDb.__gkDefaultDb === created) globalForDb.__gkDefaultDb = null;
     });
   }
-  return defaultDb;
+  return globalForDb.__gkDefaultDb;
 }
 
 // [資料庫欄位, 程式裡的屬性名]。PostgreSQL 會把沒加引號的別名轉成小寫，所以別名一律加雙引號
@@ -223,10 +273,20 @@ export function usableImageUrl(url: string | null | undefined): string | null {
 }
 
 export async function upsertListing(database: Db, input: Listing): Promise<void> {
-  const listing = { ...input, imageUrl: usableImageUrl(input.imageUrl) };
+  const listing = {
+    ...input,
+    imageUrl: usableImageUrl(input.imageUrl),
+    // 同一頁有好幾種網址寫法：統一後才寫入，ON CONFLICT 才擋得住重複收錄
+    sourceUrl: normalizeSourceUrl(input.sourceUrl),
+  };
+  // 這個網址之後會變成商品頁上「前往購買」的連結
+  if (!isHttpUrl(listing.sourceUrl)) throw new Error("商品網址不是 http／https，不寫入");
+  // 品名就寫明是兒童角色的成人向商品：不收錄。新商品直接隱藏、不必等看圖；
+  // 既有商品見下面的 review_status（站長人工放行過的不自動隱藏）
+  const nameBlocked = isExplicitChildName(listing.name);
   await database.execute({
-    sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at, series, content_rating, rating_source, description, is_featured, variants_json, review_status, full_price, deposit_price, price_parsed_at, first_seen_at)
-          VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt, :series, :contentRating, :ratingSource, :description, :isFeatured, :variantsJson, :reviewStatus, :fullPrice, :depositPrice, :scrapedAt, :scrapedAt)
+    sql: `INSERT INTO listings (distributor, name, price, currency, stock_status, source_url, image_url, scraped_at, series, content_rating, rating_source, description, is_featured, variants_json, review_status, full_price, deposit_price, price_parsed_at, first_seen_at, image_rating)
+          VALUES (:distributor, :name, :price, :currency, :stockStatus, :sourceUrl, :imageUrl, :scrapedAt, :series, :contentRating, :ratingSource, :description, :isFeatured, :variantsJson, :insertStatus, :fullPrice, :depositPrice, :scrapedAt, :scrapedAt, :insertImageRating)
           ON CONFLICT(distributor, source_url) DO UPDATE SET
             name = excluded.name,
             price = excluded.price,
@@ -240,6 +300,7 @@ export async function upsertListing(database: Db, input: Listing): Promise<void>
             full_price = excluded.full_price,
             deposit_price = excluded.deposit_price,
             price_parsed_at = excluded.price_parsed_at,
+            fail_count = 0,
             -- 非人工分級：名稱關鍵字與看圖結果取較嚴格者（重抓不會把看圖升級的分級降回去）
             content_rating = CASE WHEN listings.rating_source = 'manual'
                                   THEN listings.content_rating
@@ -247,10 +308,15 @@ export async function upsertListing(database: Db, input: Listing): Promise<void>
             rating_source = CASE WHEN listings.rating_source = 'manual'
                                  THEN 'manual'
                                  ELSE excluded.rating_source END,
-            -- 審核結果重抓時不動，只有「有沒有真實售價」會改變狀態：
+            image_rating = CASE WHEN :nameBlocked = 1 THEN 'blocked' ELSE listings.image_rating END,
+            -- 不收錄的（兒童外觀的成人向商品：看圖判定，或品名寫明）一律維持隱藏，重抓不會放回來；
+            -- 站長人工放行過的除外。
+            -- 其餘的審核結果重抓時不動，只有「有沒有真實售價」會改變狀態：
             -- 變成佔位價 → 隱藏；隱藏中的商品抓到真實價格 → 照新商品的規則重新待審
-            review_status = CASE WHEN excluded.review_status = 'hidden' THEN 'hidden'
-                                 WHEN listings.review_status = 'hidden' THEN excluded.review_status
+            review_status = CASE WHEN (listings.image_rating = 'blocked' OR :nameBlocked = 1)
+                                      AND listings.rating_source <> 'manual' THEN 'hidden'
+                                 WHEN :reviewStatus = 'hidden' THEN 'hidden'
+                                 WHEN listings.review_status = 'hidden' THEN :reviewStatus
                                  ELSE listings.review_status END`,
     args: {
       distributor: listing.distributor,
@@ -268,6 +334,9 @@ export async function upsertListing(database: Db, input: Listing): Promise<void>
       isFeatured: listing.isFeatured ? 1 : 0,
       variantsJson: listing.variants ? JSON.stringify(listing.variants) : null,
       reviewStatus: listing.reviewStatus,
+      insertStatus: nameBlocked ? "hidden" : listing.reviewStatus,
+      insertImageRating: nameBlocked ? "blocked" : null,
+      nameBlocked: nameBlocked ? 1 : 0,
       fullPrice: listing.fullPrice,
       depositPrice: listing.depositPrice,
     },
@@ -302,8 +371,8 @@ export interface EnrichmentRow {
   groupLeadId: number | null;
   groupSellers: number;
   groupMinPrice: number | null;
-  // 看圖審核的結果；NULL＝還沒看過（或沒有圖）
-  imageRating: ContentRating | null;
+  // 看圖審核的結果；NULL＝還沒看過（或沒有圖）；blocked＝不收錄
+  imageRating: ImageRating | null;
 }
 
 // 判斷作品／分級、計算同款配對與熱門分數所需的欄位
@@ -333,7 +402,58 @@ export async function getListingsForEnrichment(database: Db): Promise<Enrichment
     groupLeadId: row.groupLeadId === null || row.groupLeadId === undefined ? null : Number(row.groupLeadId),
     groupSellers: Number(row.groupSellers ?? 1),
     groupMinPrice: row.groupMinPrice === null || row.groupMinPrice === undefined ? null : Number(row.groupMinPrice),
-    imageRating: row.imageRating ? (String(row.imageRating) as ContentRating) : null,
+    imageRating: row.imageRating ? (String(row.imageRating) as ImageRating) : null,
+  }));
+}
+
+export interface GroupingRow {
+  id: number;
+  distributor: string;
+  contentRating: ContentRating;
+  fullPrice: number | null;
+  popularity: number;
+  isFeatured: boolean;
+  available: boolean;
+  groupLeadId: number | null;
+  groupSellers: number;
+  groupMinPrice: number | null;
+}
+
+// 重算同款分組所需的欄位（只有公開商品會合併）。買不買得到在資料庫裡判斷，不必把商品名稱傳回來
+export async function getGroupingRows(database: Db): Promise<GroupingRow[]> {
+  const result = await database.execute(
+    `SELECT id, distributor, content_rating AS "contentRating", full_price AS "fullPrice", popularity,
+            is_featured AS "isFeatured", (${AVAILABLE_ONLY}) AS available,
+            group_lead_id AS "groupLeadId", group_sellers AS "groupSellers", group_min_price AS "groupMinPrice"
+     FROM listings WHERE review_status = 'approved' ORDER BY id`,
+  );
+  return result.rows.map((row) => ({
+    id: Number(row.id),
+    distributor: String(row.distributor),
+    contentRating: (row.contentRating as ContentRating) ?? "general",
+    fullPrice: nullableNumber(row.fullPrice),
+    popularity: Number(row.popularity ?? 0),
+    isFeatured: Number(row.isFeatured) === 1 || row.isFeatured === true,
+    available: row.available === true || row.available === 1 || row.available === "t",
+    groupLeadId: nullableNumber(row.groupLeadId),
+    groupSellers: Number(row.groupSellers ?? 1),
+    groupMinPrice: nullableNumber(row.groupMinPrice),
+  }));
+}
+
+// 現有的同款配對（分數不低於 minScore）
+export async function getMatchPairs(
+  database: Db,
+  minScore: number,
+): Promise<{ listingId: number; matchedListingId: number; score: number }[]> {
+  const result = await database.execute({
+    sql: "SELECT listing_id, matched_listing_id, score FROM listing_matches WHERE score >= ?",
+    args: [minScore],
+  });
+  return result.rows.map((row) => ({
+    listingId: Number(row.listing_id),
+    matchedListingId: Number(row.matched_listing_id),
+    score: Number(row.score),
   }));
 }
 
@@ -391,10 +511,10 @@ export async function setPopularity(
 // 所以平常這裡幾乎查不到東西
 export async function getPlaceholderPriceCandidates(
   database: Db,
-): Promise<{ id: number; price: number; variants: ProductVariant[] | null }[]> {
+): Promise<{ id: number; name: string; price: number; variants: ProductVariant[] | null }[]> {
   const inVariants = `"price":(0|1|${PLACEHOLDER_PRICES.join("|")})[,}]`;
   const result = await database.execute({
-    sql: `SELECT id, price, variants_json AS "variantsJson" FROM listings
+    sql: `SELECT id, name, price, variants_json AS "variantsJson" FROM listings
           WHERE NOT (price > 1)
              OR price IN (${PLACEHOLDER_PRICES.map(() => "?").join(", ")})
              OR variants_json ~ ?
@@ -403,15 +523,55 @@ export async function getPlaceholderPriceCandidates(
   });
   return result.rows.map((row) => ({
     id: Number(row.id),
+    name: String(row.name),
     price: Number(row.price),
     variants: parseVariants(row.variantsJson),
   }));
 }
 
-// 回填用：已經入庫的商品網址（只拿網址，不拿整列）
+// 回填用：已經入庫的商品網址（只拿網址，不拿整列）。
+// 回傳的是統一寫法（lib/source-url.ts），比對前要先用 normalizeSourceUrl 處理手上的網址
 export async function getKnownSourceUrls(database: Db): Promise<Set<string>> {
   const result = await database.execute("SELECT source_url FROM listings");
+  return new Set(result.rows.map((row) => normalizeSourceUrl(String(row.source_url))));
+}
+
+// 補抓抓不成功的網址：滿 3 次就放棄。30 天後再給一次機會（店家可能把頁面修好了，或我們更新了解析器）
+export const BACKFILL_MAX_FAILS = 3;
+
+export async function getBackfillGivenUpUrls(database: Db): Promise<Set<string>> {
+  const cutoff = new Date(Date.now() - 30 * 86400_000).toISOString();
+  const result = await database.execute({
+    sql: "SELECT source_url FROM backfill_failures WHERE fails >= ? AND last_failed_at >= ?",
+    args: [BACKFILL_MAX_FAILS, cutoff],
+  });
   return new Set(result.rows.map((row) => String(row.source_url)));
+}
+
+export async function recordBackfillFailures(database: Db, distributor: string, sourceUrls: string[]): Promise<void> {
+  const now = new Date().toISOString();
+  for (const url of new Set(sourceUrls.map(normalizeSourceUrl))) {
+    await database.execute({
+      sql: `INSERT INTO backfill_failures (source_url, distributor, fails, last_failed_at) VALUES (?, ?, 1, ?)
+            ON CONFLICT(source_url) DO UPDATE SET fails = backfill_failures.fails + 1, last_failed_at = excluded.last_failed_at`,
+      args: [url, distributor, now],
+    });
+  }
+}
+
+// 被標成重複的列（scripts/dedupe-listings.ts）：整理時不參與配對與分組，否則同一家會被算成兩家在賣
+export async function getDuplicateListingIds(database: Db): Promise<Set<number>> {
+  const result = await database.execute("SELECT id FROM listings WHERE duplicate_of IS NOT NULL");
+  return new Set(result.rows.map((row) => Number(row.id)));
+}
+
+// 瀏覽數是過期就沒用的計數（熱門分數只看最近 30 天）：不清的話每件商品每天一列，只增不減
+export const ITEM_VIEWS_KEEP_DAYS = 60;
+
+export async function purgeOldItemViews(database: Db, now: Date = new Date()): Promise<number> {
+  const cutoff = taipeiDay(new Date(now.getTime() - ITEM_VIEWS_KEEP_DAYS * 86400_000));
+  const result = await database.execute({ sql: "DELETE FROM item_views WHERE day < ?", args: [cutoff] });
+  return Number(result.rowsAffected ?? 0);
 }
 
 // 列表頁專用：省略 description（單筆可達 600 字，整站列表會多傳數十 MB）
@@ -484,8 +644,8 @@ export interface ListingsQuery {
 // 列表預設只顯示「每組同款的代表」且「還買得到」的商品。
 // 指定代理商時不合併（要看的是那一家自己的商品）；指定庫存狀態時照指定的來
 const LEAD_ONLY = "(group_lead_id IS NULL OR group_lead_id = id)";
-const DECOR_ONLY = `name ~ '${DECOR_PATTERN}'`;
-const FIGURES_ONLY = `name !~ '${DECOR_PATTERN}'`;
+const DECOR_ONLY = decorSql();
+const FIGURES_ONLY = `NOT (${DECOR_ONLY})`;
 const AVAILABLE_ONLY = `stock_status <> 'sold_out' AND name !~ '${UNAVAILABLE_PATTERN}'`;
 
 // 搜尋字裡的 % _ \ 要當字面比對（例如「1/4 100%」），不能變成萬用字元
@@ -513,10 +673,24 @@ export async function queryListingsPage(
 ): Promise<{ items: ListingSummary[]; total: number | null }> {
   const where = ["review_status = 'approved'", "content_rating = ?"];
   const whereArgs: (string | number)[] = [query.contentRating];
-  // 多個字用空白分開時，每個字都要出現、順序不拘（「寶可夢 皮卡丘」＝「皮卡丘 寶可夢」）
-  for (const term of query.q.split(/\s+/).filter(Boolean).slice(0, 6)) {
-    where.push("name ILIKE ? ESCAPE '\\'");
-    whereArgs.push(likeContains(term));
+  // 每個字詞都要符合、順序不拘（「寶可夢 皮卡丘」＝「皮卡丘 寶可夢」）。
+  // 簡繁體、各地譯名、作品別名、沒打空白的處理都在 lib/search-normalize.ts
+  for (const term of buildSearchTerms(query.q)) {
+    const any: string[] = [];
+    for (const pattern of term.patterns) {
+      if (pattern.series) {
+        any.push("(name ~* ? AND series = ?)");
+        whereArgs.push(pattern.regex, pattern.series);
+      } else {
+        any.push("name ~* ?");
+        whereArgs.push(pattern.regex);
+      }
+    }
+    if (term.series) {
+      any.push("series = ?");
+      whereArgs.push(term.series);
+    }
+    where.push(`(${any.join(" OR ")})`);
   }
   // 框畫・周邊有自己的分頁；公仔列表不混進來。搜尋時兩種都找（找「裝飾畫」要找得到）
   if (query.contentRating === "general") {
@@ -527,9 +701,10 @@ export async function queryListingsPage(
     where.push("distributor = ?");
     whereArgs.push(query.distributor);
   }
-  // 同款合併只用在「逛」的時候。搜尋、指定代理商或庫存狀態時每件都要找得到：
-  // 否則關鍵字只出現在非代表那一家的名稱裡、或只有非代表那家有現貨時，會查不到
+  // 同款合併：「逛」的時候只列每組的代表。指定代理商或庫存狀態時不合併，每件都要找得到
+  // （否則只有非代表那家有現貨時會查不到）。搜尋時也合併，但做法不同，見下面的 searchLeads
   if (!query.distributor && !query.q && !query.stock) where.push(LEAD_ONLY);
+  const searchLeads = Boolean(query.q) && !query.distributor && !query.stock;
   if (query.stock) {
     where.push("stock_status = ?");
     whereArgs.push(query.stock);
@@ -540,7 +715,19 @@ export async function queryListingsPage(
     where.push("series = ?");
     whereArgs.push(query.series);
   }
-  const whereSql = where.join(" AND ");
+  const matchSql = where.join(" AND ");
+  // 搜尋：先找出符合的每一件，再換成它那一組的代表，同一件商品才不會一家一張卡片重複出現。
+  // 關鍵字只出現在非代表那一家的品名裡也找得到（換成代表顯示）。
+  // 代表若已經不公開或分級不同（下架後還沒重新分組），就顯示符合的那一件自己，不會漏掉
+  const whereSql = searchLeads
+    ? `id IN (
+         SELECT COALESCE(
+                  (SELECT lead.id FROM listings lead
+                    WHERE lead.id = m.group_lead_id AND lead.review_status = 'approved'
+                      AND lead.content_rating = m.content_rating),
+                  m.id)
+           FROM (SELECT id, group_lead_id, content_rating FROM listings WHERE ${matchSql}) m)`
+    : matchSql;
   // 價格排序只用全款價（同款合併的卡片用整組最低全款）：只知道訂金的商品價格不能比，一律排最後
   const fullPriceSql = "COALESCE(group_min_price, full_price)";
   const order =
@@ -668,13 +855,15 @@ export async function getHomeSections(
   const [featured, newest, ...candidates] = await database.batch(
     [
       {
-        // 多取一倍：下面要去掉重複的同一件商品
-        sql: `SELECT ${SUMMARY_COLUMNS} FROM listings WHERE ${visible} AND is_featured = 1 AND ${LEAD_ONLY}
+        // 多取一倍：下面要去掉重複的同一件商品。
+        // 首頁這兩排只放現在買得到的：推薦或「剛上架」點進去卻是售完，等於叫人白跑一趟
+        // （推薦的標記還在，補貨後會自己回來；補抓進來的舊商品多半已售完，也不該算剛上架）
+        sql: `SELECT ${SUMMARY_COLUMNS} FROM listings WHERE ${visible} AND ${AVAILABLE_ONLY} AND is_featured = 1 AND ${LEAD_ONLY}
               ORDER BY ${order.sql} LIMIT ${HOME_SECTION_SIZE * 2}`,
         args: order.args,
       },
       {
-        sql: `SELECT ${SUMMARY_COLUMNS} FROM listings WHERE ${visible}
+        sql: `SELECT ${SUMMARY_COLUMNS} FROM listings WHERE ${visible} AND ${AVAILABLE_ONLY}
               ORDER BY first_seen_at DESC NULLS LAST, id DESC LIMIT ${HOME_SECTION_SIZE}`,
         args: [],
       },
@@ -832,6 +1021,23 @@ export async function getMatchesForListing(
     ...rowToListing(row as unknown as Record<string, unknown>),
     score: Number((row as unknown as Record<string, unknown>).score),
   }));
+}
+
+// 這件商品所屬的同款組（含自己），商品頁的比價清單用。
+// 同組的每一件都彼此配對過（computeGroups 不遞移），所以從配對表出發就找得齊，
+// 不必掃整張 listings（group_lead_id 沒有索引）
+export async function getGroupMembers(database: Db, id: number): Promise<StoredListing[]> {
+  const result = await database.execute({
+    sql: `SELECT ${selectList(LISTING_FIELDS, "listings")}
+          FROM listings
+          WHERE listings.id = :id
+             OR (listings.id IN (SELECT matched_listing_id FROM listing_matches WHERE listing_id = :id)
+                 AND listings.review_status = 'approved'
+                 AND COALESCE(listings.group_lead_id, listings.id) =
+                     (SELECT COALESCE(s.group_lead_id, s.id) FROM listings s WHERE s.id = :id))`,
+    args: { id },
+  });
+  return result.rows.map((row) => rowToListing(row as unknown as Record<string, unknown>));
 }
 
 export async function updateListingEnrichment(
@@ -1017,39 +1223,6 @@ export async function insertFeedback(
   });
 }
 
-// 回報表單防灌水：短時間內的總則數上限＋同內容不重複存。
-// 不記 IP（不想為了防灌水開始蒐集訪客資料），所以是全站共用的上限
-export const FEEDBACK_WINDOW_MS = 10 * 60 * 1000;
-export const FEEDBACK_MAX_PER_WINDOW = 8;
-
-export type FeedbackResult = "saved" | "duplicate" | "throttled";
-
-export async function submitFeedback(
-  database: Db,
-  message: string,
-  contact: string | null,
-  category: FeedbackCategory = "issue",
-  now: Date = new Date(),
-): Promise<FeedbackResult> {
-  const since = new Date(now.getTime() - FEEDBACK_WINDOW_MS).toISOString();
-  const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
-  const row = (
-    await database.execute({
-      sql: `SELECT COUNT(*) FILTER (WHERE created_at >= ?) AS recent,
-                   COUNT(*) FILTER (WHERE message = ?) AS same
-            FROM feedback WHERE created_at >= ?`,
-      args: [since, message, dayAgo],
-    })
-  ).rows[0];
-  if (Number(row.same) > 0) return "duplicate";
-  if (Number(row.recent) >= FEEDBACK_MAX_PER_WINDOW) return "throttled";
-  await database.execute({
-    sql: `INSERT INTO feedback (message, contact, category, created_at) VALUES (?, ?, ?, ?)`,
-    args: [message, contact, category, now.toISOString()],
-  });
-  return "saved";
-}
-
 export async function listFeedback(database: Db): Promise<FeedbackEntry[]> {
   const result = await database.execute(
     `SELECT id, message, contact, category, created_at AS "createdAt" FROM feedback ORDER BY id DESC`,
@@ -1086,7 +1259,13 @@ export async function getComparablePairs(
        AND a.content_rating = 'general' AND b.content_rating = 'general'
        -- 只比全款：任一邊只有訂金（全款未知）就不列入可比價
        AND a.full_price IS NOT NULL AND b.full_price IS NOT NULL
-     ORDER BY m.score DESC
+       -- 只取同一組的：首頁寫的省多少，點進商品頁要對得起來
+       AND COALESCE(a.group_lead_id, a.id) = COALESCE(b.group_lead_id, b.id)
+     -- 首頁只放買得到、而且真的有價差的（pickSavingsPairs），所以先取這些；
+     -- 只照分數排的話，前幾百名全是價格一模一樣的，挑不出有得省的
+     ORDER BY (${["a", "b"].map((t) => `${t}.stock_status <> 'sold_out' AND ${t}.name !~ '${UNAVAILABLE_PATTERN}'`).join(" AND ")}) DESC,
+              (GREATEST(a.full_price, b.full_price) <= 1.6 * LEAST(a.full_price, b.full_price)) DESC,
+              ABS(a.full_price - b.full_price) DESC, m.score DESC
      LIMIT ${Math.max(1, Math.floor(limit))}`,
   );
 
@@ -1163,7 +1342,7 @@ export async function getBackfillSkippedUrls(database: Db): Promise<Set<string>>
     sql: "SELECT source_url FROM backfill_skipped WHERE skipped_at >= :cutoff",
     args: { cutoff },
   });
-  return new Set(result.rows.map((row) => String(row.source_url)));
+  return new Set(result.rows.map((row) => normalizeSourceUrl(String(row.source_url))));
 }
 
 export async function markBackfillSkipped(
@@ -1175,7 +1354,7 @@ export async function markBackfillSkipped(
     sql: `INSERT INTO backfill_skipped (source_url, distributor, skipped_at)
           VALUES (:sourceUrl, :distributor, :skippedAt)
           ON CONFLICT(source_url) DO UPDATE SET skipped_at = excluded.skipped_at`,
-    args: { sourceUrl, distributor, skippedAt: new Date().toISOString() },
+    args: { sourceUrl: normalizeSourceUrl(sourceUrl), distributor, skippedAt: new Date().toISOString() },
   });
 }
 
@@ -1209,16 +1388,6 @@ export async function listBackfillProgress(database: Db): Promise<BackfillProgre
 // 日期一律用台北時間的 YYYY-MM-DD
 export function taipeiDay(now: Date = new Date()): string {
   return new Date(now.getTime() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
-}
-
-// 只記公開商品；不存在或未公開的 id 不會寫入（避免有人亂打 id 灌出一堆列）
-export async function recordItemView(database: Db, listingId: number, now: Date = new Date()): Promise<void> {
-  await database.execute({
-    sql: `INSERT INTO item_views (listing_id, day, views)
-          SELECT id, ?, 1 FROM listings WHERE id = ? AND review_status = 'approved'
-          ON CONFLICT (listing_id, day) DO UPDATE SET views = item_views.views + 1`,
-    args: [taipeiDay(now), listingId],
-  });
 }
 
 // 最近 N 天每件商品的瀏覽數（熱門分數用）
@@ -1308,76 +1477,283 @@ export async function getListingCounts(database: Db): Promise<Map<string, Listin
 
 export interface ImageReviewTarget {
   id: number;
+  // 品名：判斷是不是兒童角色、名稱有沒有寫明 R18（lib/rerate.ts）
+  name: string;
   imageUrl: string;
   reviewStatus: ReviewStatus;
 }
 
-// 還沒看過圖（或店家換了圖）的商品。待審的排最前面（訪客還看不到，最急），其次是熱門的公開商品。
-// 上次嘗試失敗的（有 image_reviewed_at 但沒有 image_review_url）排到最後，免得每次都卡在同一批壞圖
-// 隱藏的（沒有真實售價）不看：本來就不公開
+// 同一張圖連續看不了這麼多次就先放棄（每晚一次，約等於連壞五天）
+export const IMAGE_REVIEW_MAX_FAILURES = 5;
+// 放棄之後隔這麼多天再給一次機會：圖床修好了會自己恢復，不需要人工去撈
+const IMAGE_REVIEW_RETRY_DAYS = 30;
+
+// 從沒看成過這張圖（新商品、店家換了圖、上次失敗）
+const NEEDS_REVIEW = `(image_reviewed_at IS NULL OR image_review_url IS DISTINCT FROM image_url)`;
+// 上次看失敗：有嘗試時間、沒有看過的網址
+const LAST_TRY_FAILED = `(image_reviewed_at IS NOT NULL AND image_review_url IS NULL)`;
+// 失敗次數記在 image_scores 的 JSON 裡（fail＝次數、failUrl＝哪張圖），不必為此加欄位；換了圖就重新計算。
+// CASE 保證只有失敗過的列才會解析 JSON
+const GAVE_UP = `(CASE WHEN ${LAST_TRY_FAILED} AND image_scores LIKE '%"fail"%'
+                       THEN (image_scores::jsonb->>'fail')::int >= ${IMAGE_REVIEW_MAX_FAILURES}
+                            AND image_scores::jsonb->>'failUrl' = image_url
+                       ELSE FALSE END)`;
+// 分數是舊版（少了後來才加的標籤），要用同一張圖重看一次。版本寫在 JSON 裡（lib/image-review.ts 的 SCORES_VERSION）
+const OUTDATED = `(image_review_url = image_url AND image_scores IS NOT NULL
+                   AND image_scores !~ '"v": ?${SCORES_VERSION}[,}]')`;
+
+function retryCutoff(now: string): string {
+  return new Date(Date.parse(now) - IMAGE_REVIEW_RETRY_DAYS * 86_400_000).toISOString();
+}
+
+// 要看圖的商品，依急迫程度：
+//   1. 沒看過的（待審的最前面——訪客還看不到；其次是熱門的公開商品）
+//   2. 店家換了圖的
+//   3. 上次看失敗的（排在後面，免得每次都卡在同一批壞圖）
+//   4. 分數是舊版的既有商品：18+ 與性感系優先，其次是一般區風險較高的。
+//      永遠排在新商品之後，而且只有 includeOutdated 才會拿出來（每晚的上限由呼叫端控制）
+// 隱藏的不看：本來就不公開
 // shard：同時開好幾個審核程式時各看各的（id 除以 of 的餘數等於 index），不會重複看同一張
+// startedAt：這次執行的開始時間；這之後才失敗的不會再拿出來，免得同一批壞圖佔滿佇列
 export async function selectImageReviewQueue(
   database: Db,
   limit: number,
   shard: { index: number; of: number } = { index: 0, of: 1 },
+  options: { includeOutdated?: boolean; startedAt?: string } = {},
 ): Promise<ImageReviewTarget[]> {
+  const startedAt = options.startedAt ?? new Date().toISOString();
+  const wanted = options.includeOutdated ? `(${NEEDS_REVIEW} OR ${OUTDATED})` : NEEDS_REVIEW;
   const result = await database.execute({
-    sql: `SELECT id, image_url AS "imageUrl", review_status AS "reviewStatus"
-          FROM listings
-          WHERE image_url IS NOT NULL AND review_status <> 'hidden'
-            AND id % ${Math.max(1, Math.floor(shard.of))} = ${Math.max(0, Math.floor(shard.index))}
-            AND (image_reviewed_at IS NULL OR image_review_url IS DISTINCT FROM image_url)
-          ORDER BY (image_reviewed_at IS NULL) DESC, (review_status = 'pending') DESC, popularity DESC, id
-          LIMIT ?`,
-    args: [limit],
+    sql: `SELECT id, name, "imageUrl", "reviewStatus" FROM (
+            SELECT id, name, image_url AS "imageUrl", review_status AS "reviewStatus", popularity, content_rating,
+                   CASE WHEN image_reviewed_at IS NULL THEN 0
+                        WHEN ${OUTDATED} THEN 3
+                        WHEN ${LAST_TRY_FAILED} THEN 2
+                        ELSE 1 END AS tier,
+                   CASE WHEN ${OUTDATED} AND image_scores LIKE '%"r"%'
+                        THEN (image_scores::jsonb->'r'->>2)::float8 + (image_scores::jsonb->'r'->>3)::float8
+                        ELSE 0 END AS risk
+            FROM listings
+            WHERE image_url IS NOT NULL AND review_status <> 'hidden'
+              AND id % ${Math.max(1, Math.floor(shard.of))} = ${Math.max(0, Math.floor(shard.index))}
+              AND ${wanted}
+              AND NOT (${LAST_TRY_FAILED} AND image_reviewed_at >= :startedAt)
+              AND NOT (${GAVE_UP} AND image_reviewed_at >= :cutoff)
+          ) q
+          ORDER BY tier,
+                   ("reviewStatus" = 'pending') DESC,
+                   CASE WHEN tier = 3 AND content_rating <> 'general' THEN 0 ELSE 1 END,
+                   risk DESC, popularity DESC, id
+          LIMIT :limit`,
+    args: { startedAt, cutoff: retryCutoff(startedAt), limit },
   });
   return result.rows.map((row) => ({
     id: Number(row.id),
+    name: String(row.name),
     imageUrl: String(row.imageUrl),
     reviewStatus: String(row.reviewStatus) as ReviewStatus,
   }));
 }
 
+/** 還沒看成的商品數（新商品、換圖、失敗待重試；已放棄的不算） */
 export async function countImageReviewQueue(database: Db): Promise<number> {
+  const result = await database.execute({
+    sql: `SELECT COUNT(*) AS n FROM listings
+          WHERE image_url IS NOT NULL AND review_status <> 'hidden'
+            AND ${NEEDS_REVIEW}
+            AND NOT (${GAVE_UP} AND image_reviewed_at >= :cutoff)`,
+    args: { cutoff: retryCutoff(new Date().toISOString()) },
+  });
+  return Number(result.rows[0].n);
+}
+
+/** 分數是舊版、等著補新標籤的既有商品數 */
+export async function countOutdatedImageScores(database: Db): Promise<number> {
   const result = await database.execute(
     `SELECT COUNT(*) AS n FROM listings
-     WHERE image_url IS NOT NULL AND review_status <> 'hidden'
-       AND (image_reviewed_at IS NULL OR image_review_url IS DISTINCT FROM image_url)`,
+     WHERE image_url IS NOT NULL AND review_status <> 'hidden' AND ${OUTDATED}`,
   );
   return Number(result.rows[0].n);
 }
 
 // 寫入一件商品的看圖結果，並據此定案：
-// - 分級＝名稱關鍵字與看圖結果取較嚴格者（人工分級過的不動）
-// - 待審的放行（人工下架的——rating_source=manual 且待審——不動）
-// - 分級變了的話退出原本的同款分組（同組必須同分級），下次整理會重新分組
-// imageRating 傳 null＝圖片已經不存在（404），沒有東西可看，照名稱分級放行
+// - 分級＝目前分級與看圖結果取較嚴格者。人工標過的也一樣：只會被升級，永遠不會被降級
+// - 待審的放行；人工下架的（rating_source=manual 而且不是公開中）分級與狀態都不動
+// - imageRating 是 blocked（兒童外觀的成人圖）→ 直接隱藏，不收錄。站長人工放行過的不自動隱藏，改放 18+
+// - 分級變了或被隱藏的話退出原本的同款分組（同組必須同分級），下次整理會重新分組
+// imageRating 傳 null＝圖片已經不存在（404），沒有東西可看，照名稱分級放行；
+// 但同一張圖以前看過的話保留當時的結果——圖床一時 404 不該讓 18+ 商品掉回一般區
 export async function applyImageReview(
   database: Db,
-  review: { id: number; imageUrl: string; imageRating: ContentRating | null; scores: string | null; now: string },
+  review: { id: number; imageUrl: string; imageRating: ImageRating | null; scores: string | null; now: string },
 ): Promise<void> {
-  const next = stricterRatingSql("content_rating", ":imageRating");
+  const next = `(CASE WHEN rating_source = 'manual' AND review_status <> 'approved' THEN content_rating
+                      ELSE ${stricterRatingSql("content_rating", ":imageRating")} END)`;
+  const blocked = `(rating_source <> 'manual' AND :imageRating IS NOT DISTINCT FROM 'blocked')`;
+  const leaves = `(${blocked} OR ${next} <> content_rating)`;
+  const keepsOld = `(:imageRating::text IS NULL AND image_review_url = :imageUrl AND image_scores IS NOT NULL)`;
   await database.execute({
     sql: `UPDATE listings SET
-            group_lead_id = CASE WHEN rating_source <> 'manual' AND (${next}) <> content_rating THEN NULL ELSE group_lead_id END,
-            group_sellers = CASE WHEN rating_source <> 'manual' AND (${next}) <> content_rating THEN 1 ELSE group_sellers END,
-            group_min_price = CASE WHEN rating_source <> 'manual' AND (${next}) <> content_rating THEN NULL ELSE group_min_price END,
-            content_rating = CASE WHEN rating_source = 'manual' THEN content_rating ELSE ${next} END,
-            review_status = CASE WHEN review_status = 'pending' AND rating_source <> 'manual' THEN 'approved' ELSE review_status END,
-            image_rating = :imageRating,
+            group_lead_id = CASE WHEN ${leaves} THEN NULL ELSE group_lead_id END,
+            group_sellers = CASE WHEN ${leaves} THEN 1 ELSE group_sellers END,
+            group_min_price = CASE WHEN ${leaves} THEN NULL ELSE group_min_price END,
+            content_rating = ${next},
+            review_status = CASE WHEN ${blocked} THEN 'hidden'
+                                 WHEN review_status = 'pending' AND rating_source <> 'manual' THEN 'approved'
+                                 ELSE review_status END,
+            image_rating = CASE WHEN ${keepsOld} THEN image_rating ELSE :imageRating END,
             image_reviewed_at = :now,
             image_review_url = :imageUrl,
-            image_scores = :scores
+            -- 保留舊結果時也標成目前版本，否則會每晚重試一張不存在的圖
+            image_scores = CASE WHEN ${keepsOld}
+                                THEN (image_scores::jsonb || '{"v":${SCORES_VERSION},"gone":1}'::jsonb)::text
+                                ELSE :scores END
           WHERE id = :id`,
     args: { id: review.id, imageRating: review.imageRating, now: review.now, imageUrl: review.imageUrl, scores: review.scores },
   });
-  // 這件原本是某組的代表、現在分級變了：組員也要退出，否則會指向一個不同分級的代表
+  await releaseGroupMembers(database, [review.id]);
+}
+
+// 這些商品原本是某組的代表、現在分級變了或被隱藏：組員也要退出，否則會指向一個不同分級（或看不到）的代表
+async function releaseGroupMembers(database: Queryable, ids: number[]): Promise<void> {
+  if (ids.length === 0) return;
   await database.execute({
-    sql: `UPDATE listings SET group_lead_id = NULL, group_sellers = 1, group_min_price = NULL
-          WHERE group_lead_id = :id AND id <> :id
-            AND content_rating <> (SELECT content_rating FROM listings WHERE id = :id)`,
-    args: { id: review.id },
+    sql: `UPDATE listings AS m SET group_lead_id = NULL, group_sellers = 1, group_min_price = NULL
+          FROM listings AS lead
+          WHERE m.group_lead_id = lead.id AND m.id <> lead.id AND lead.id IN (${ids.map(() => "?").join(", ")})
+            AND (m.content_rating <> lead.content_rating OR lead.review_status = 'hidden')`,
+    args: ids,
   });
+}
+
+// ── 重算分級（scripts/rerate.ts 與每晚整理）──────────────────────────
+
+const RERATE_COLUMNS = `id, name, content_rating AS "contentRating", rating_source AS "ratingSource",
+  review_status AS "reviewStatus", image_rating AS "imageRating", image_scores AS "imageScores"`;
+
+function toRerateRow(row: Record<string, unknown>): RerateRow {
+  return {
+    id: Number(row.id),
+    name: String(row.name),
+    contentRating: String(row.contentRating) as ContentRating,
+    ratingSource: String(row.ratingSource),
+    reviewStatus: String(row.reviewStatus),
+    imageRating: row.imageRating === null ? null : (String(row.imageRating) as ImageRating),
+    imageScores: row.imageScores === null ? null : String(row.imageScores),
+  };
+}
+
+function toPair(row: Record<string, unknown>): RatingPair {
+  return { a: Number(row.a), b: Number(row.b) };
+}
+
+/** 重算分級需要的全部資料。分批讀，免得一次回應太大 */
+export async function getRerateInput(database: Db): Promise<{ rows: RerateRow[]; pairs: RatingPair[] }> {
+  const rows: RerateRow[] = [];
+  for (let after = 0; ; ) {
+    const chunk = (
+      await database.execute({
+        sql: `SELECT ${RERATE_COLUMNS} FROM listings WHERE id > ? ORDER BY id LIMIT 10000`,
+        args: [after],
+      })
+    ).rows.map(toRerateRow);
+    if (chunk.length === 0) break;
+    rows.push(...chunk);
+    after = chunk[chunk.length - 1].id;
+  }
+  const pairs = await database.execute({
+    sql: `SELECT listing_id AS a, matched_listing_id AS b FROM listing_matches WHERE score >= ?`,
+    args: [SAME_ITEM_SCORE],
+  });
+  return { rows, pairs: pairs.rows.map(toPair) };
+}
+
+/** 寫入重算結果。分級變了或被隱藏的退出原本的同款分組，下次整理會重新分組 */
+export async function applyRerates(database: Db, changes: RerateChange[]): Promise<number> {
+  for (let i = 0; i < changes.length; i += 500) {
+    const chunk = changes.slice(i, i + 500);
+    await database.transaction(async (tx) => {
+      await tx.execute({
+        sql: `UPDATE listings AS l SET
+                group_lead_id = CASE WHEN c.leaves = 1 THEN NULL ELSE l.group_lead_id END,
+                group_sellers = CASE WHEN c.leaves = 1 THEN 1 ELSE l.group_sellers END,
+                group_min_price = CASE WHEN c.leaves = 1 THEN NULL ELSE l.group_min_price END,
+                content_rating = c.rating,
+                image_rating = c.image_rating,
+                review_status = CASE WHEN c.hide = 1 THEN 'hidden' ELSE l.review_status END
+              FROM (VALUES ${chunk.map(() => "(?::int, ?::text, ?::text, ?::int, ?::int)").join(", ")})
+                AS c(id, rating, image_rating, hide, leaves)
+              WHERE l.id = c.id`,
+        args: chunk.flatMap((c) => [
+          c.id, c.rating, c.imageRating, c.hide ? 1 : 0, c.hide || c.rating !== c.previousRating ? 1 : 0,
+        ]),
+      });
+      await releaseGroupMembers(tx, chunk.map((c) => c.id));
+    });
+  }
+  return changes.length;
+}
+
+// 每晚整理時呼叫：配對表重建之後、同款分組之前。
+// 同一隻公仔在不同店的圖，分數常落在門檻兩側，結果一家在性感系、一家在首頁。這裡取最嚴格者（只升不降、只傳一層）。
+// 只讀「配對兩邊分級不同」的商品，平常幾百件，不會每晚把全部分數從資料庫搬出來。
+// 順便確保不收錄的（blocked）仍是隱藏：重抓商品時狀態可能被改回來
+export async function propagateMatchedRatings(database: Db): Promise<{ raised: number; hidden: number }> {
+  const rehidden = await hideBlockedListings(database);
+  const pairs = (
+    await database.execute({
+      sql: `SELECT m.listing_id AS a, m.matched_listing_id AS b
+            FROM listing_matches m
+            JOIN listings x ON x.id = m.listing_id
+            JOIN listings y ON y.id = m.matched_listing_id
+            WHERE m.score >= ?
+              AND (x.content_rating <> y.content_rating
+                   OR (COALESCE(x.image_rating, '') = 'blocked') <> (COALESCE(y.image_rating, '') = 'blocked'))`,
+      args: [SAME_ITEM_SCORE],
+    })
+  ).rows.map(toPair);
+  const ids = [...new Set(pairs.flatMap((p) => [p.a, p.b]))];
+  const rows: RerateRow[] = [];
+  for (let i = 0; i < ids.length; i += 1000) {
+    const chunk = ids.slice(i, i + 1000);
+    const result = await database.execute({
+      sql: `SELECT ${RERATE_COLUMNS} FROM listings WHERE id IN (${chunk.map(() => "?").join(", ")})`,
+      args: chunk,
+    });
+    rows.push(...result.rows.map(toRerateRow));
+  }
+  const changes = computeRerates(rows, pairs, { raiseOnly: true });
+  await applyRerates(database, changes);
+  return { raised: changes.length, hidden: rehidden + changes.filter((c) => c.hide).length };
+}
+
+/** 把這些商品標成不收錄並隱藏（品名寫明是兒童角色的成人向商品）；站長人工處理過的不動。回傳實際隱藏了幾件 */
+export async function blockListings(database: Db, ids: number[]): Promise<number> {
+  let blocked = 0;
+  for (let i = 0; i < ids.length; i += 1000) {
+    const chunk = ids.slice(i, i + 1000);
+    const result = await database.execute({
+      sql: `UPDATE listings SET image_rating = 'blocked', content_rating = 'adult', review_status = 'hidden',
+              group_lead_id = NULL, group_sellers = 1, group_min_price = NULL
+            WHERE rating_source <> 'manual' AND id IN (${chunk.map(() => "?").join(", ")})
+            RETURNING id`,
+      args: chunk,
+    });
+    await releaseGroupMembers(database, result.rows.map((r) => Number(r.id)));
+    blocked += result.rows.length;
+  }
+  return blocked;
+}
+
+/** 判定為不收錄（blocked）的一律隱藏；站長人工放行過的除外 */
+export async function hideBlockedListings(database: Db): Promise<number> {
+  const result = await database.execute(
+    `UPDATE listings SET review_status = 'hidden'
+     WHERE image_rating = 'blocked' AND review_status <> 'hidden' AND rating_source <> 'manual'
+     RETURNING id`,
+  );
+  await releaseGroupMembers(database, result.rows.map((r) => Number(r.id)));
+  return result.rows.length;
 }
 
 // 沒有圖片的待審商品：頁面上不會顯示任何圖，沒有東西需要看，照名稱分級直接放行
@@ -1390,10 +1766,19 @@ export async function approveImagelessPending(database: Db): Promise<number> {
   return result.rows.length;
 }
 
-// 這次沒看成（圖床逾時、格式讀不了）：記下嘗試時間讓它排到佇列最後，下次再試
+// 這次沒看成（圖床逾時、格式讀不了）：記下嘗試時間與失敗次數，讓它排到佇列後面、下次再試；
+// 同一張圖失敗滿 IMAGE_REVIEW_MAX_FAILURES 次就不再每晚重試。原本的分數留著（重算分級時還用得到）
 export async function markImageReviewFailed(database: Db, id: number, now: string): Promise<void> {
   await database.execute({
-    sql: `UPDATE listings SET image_reviewed_at = :now, image_review_url = NULL WHERE id = :id`,
+    sql: `UPDATE listings SET
+            image_reviewed_at = :now,
+            image_review_url = NULL,
+            image_scores = (COALESCE(image_scores, '{}')::jsonb || jsonb_build_object(
+              'fail', CASE WHEN COALESCE(image_scores, '{}')::jsonb->>'failUrl' = image_url
+                           THEN COALESCE((COALESCE(image_scores, '{}')::jsonb->>'fail')::int, 0) + 1
+                           ELSE 1 END,
+              'failUrl', image_url))::text
+          WHERE id = :id`,
     args: { id, now },
   });
 }

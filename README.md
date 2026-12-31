@@ -1,82 +1,126 @@
-# GK 代理商比價網站
+# GK 比價
 
-比較多家 GK（Garage Kit）代理商的商品價格與庫存。完整設計請見
-`docs/superpowers/specs/2026-08-13-gk-price-aggregator-design.md`。
+把台灣多家 GK（Garage Kit）代理商的商品收在一起，同一件商品哪一家最便宜、哪一家還有貨，一眼看得出來。
 
-## 目前進度（MVP）
+目前收錄九家：夢迴玩物、無人島玩具、玩具給庫、玩驛 Toy Station、不二GK、GK國度、玩購、SCC玩具屋、吉Toys。
 
-只做了一家代理商（kytoyscollection.easy.co）的抓取 + 一個列出商品的首頁，
-用來驗證「抓取 → 存資料庫 → 顯示」這條路是通的。
+這個專案有兩條原則：**全自動**（上線後不需要人工操作）、**零花費**（只用各服務的免費方案）。
 
-**還沒做（下一步）：**
-- 其他代理商（SCC、玩具給庫、GK叔叔、玩驛）— 其中 SCC、GK叔叔需要無頭瀏覽器
-- 跨代理商商品配對（工作室 + 圖片指紋 + AI 判斷）
-- Product/Variant 資料模型
-- 系列彙整頁、搜尋頁、後台審核頁
-- 排程自動抓取
+## 怎麼運作
 
-## 開發環境需求
+```
+各家代理商網站 ──（GitHub Actions 每天抓）──▶ Neon 資料庫 ──▶ Vercel 上的網站
+```
 
-- Node.js 18+
+- **網站**：Next.js，部署在 Vercel。只讀資料庫，不抓資料。
+- **資料庫**：Neon（雲端 PostgreSQL）。
+- **排程**：全部在 GitHub Actions 跑，直接寫進資料庫，不經過網站。
 
-## 安裝
+| 排程 | 做什麼 | 程式 |
+|------|--------|------|
+| Daily scrape | 每天抓各家最新上架的商品 | `scripts/scrape.ts` |
+| Nightly catalog | 補抓還沒收錄的舊商品；輪流重抓既有商品的價格與庫存 | `scripts/backfill-catalog.ts`、`scripts/rescrape-prices.ts` |
+| Image review | 新商品一律先隱藏，用開源模型看過圖、判好分級才公開；最後通知網站更新 | `scripts/review-images.ts`、`scripts/notify-site.ts` |
+| Weekly backup | 每週把商品資料加密後存成該次執行的附件，保留 90 天 | `scripts/backup.ts` |
+
+網站另有一支每天執行一次的看門狗（`/api/cron/watchdog`）：排程該跑沒跑、資料太久沒更新、資料庫用量快到免費上限時會寄信通知。
+單一店家暫時抓不到不算排程失敗（只在 GitHub 的執行頁留一行警告），同一家連續 3 天都抓不成功才由看門狗寄信；
+資料庫寫不進去、整理步驟失敗、或過半店家同時出問題，才會讓整支排程亮紅燈。
+
+### 資料怎麼整理
+
+- **價格**：各家把訂金、全款、尾款寫成不同「版本」。只有全款價會拿來比價，只標訂金的商品會明確標示（`lib/pricing.ts`）。
+- **同款合併**：同一件商品在不同店的名稱寫法不同，靠工作室、作品、角色、比例與價格判斷是不是同一款（`lib/same-product.ts`）。
+- **分級**：一般／性感系／18+ 三級，後兩者要先聲明年滿 18 歲才看得到。兒童外觀角色的成人向商品不收錄（`lib/rerate.ts`）。
+- **搜尋**：簡體、繁體、日文漢字與各地譯名（魯夫／路飛）互通（`lib/search-normalize.ts`）。
+
+### 對來源網站的禮貌
+
+抓取時遵守各站的 robots.txt、表明身分（`GKPriceCompareBot`）、放慢速度，量大的補抓排在深夜。
+商品頁一律連回原店家；代理商、工作室或版權方若不希望商品出現在這裡，網站的「關於」頁有下架聯絡方式。
+
+## 本機開發
+
+需要 Node.js 22（排程用的也是這個版本）。
 
 ```bash
 npm install
-```
-
-## 抓取資料
-
-```bash
-npm run scrape                # 抓全部（目前約 50 筆）
-npm run scrape -- --limit=5   # 只抓前 5 筆，測試用
-```
-
-本機沒有設定 `DATABASE_URL` 時，資料存在 `data/pglite`（內嵌的 PostgreSQL，未進版本控制）。
-線上用 Neon（雲端 PostgreSQL），見下方「部署」章節。
-
-## 開發伺服器
-
-```bash
 npm run dev
 ```
 
-瀏覽 http://localhost:3000
+打開 http://localhost:3000 。沒有設定 `DATABASE_URL` 時，資料存在 `data/pglite`（內嵌的 PostgreSQL，不需要任何帳號），
+一開始是空的，先抓一小批：
 
-## 測試
+```bash
+npm run scrape -- --limit=5
+```
+
+測試與檢查：
 
 ```bash
 npm test
+npx tsc --noEmit
+npm run lint
 ```
+
+> 這個專案用的 Next.js 版本和常見教學差異不小（例如 `proxy.ts` 取代了 middleware）。
+> 改程式前先看 `node_modules/next/dist/docs/` 裡對應的說明。
 
 ## 部署
 
-網站部署在 Vercel（免費 Hobby 方案，函式區域設在新加坡 `sin1`，與資料庫同區；Neon 沒有東京機房），
-資料庫用 Neon（免費方案的雲端 PostgreSQL，2026-12 從 Turso 搬過來），用 Basic Auth（帳號密碼）限制只有自己能看到網站內容。
-抓取不在網站上跑：每日抓取與全目錄回填都由 GitHub Actions 直接執行腳本寫入 Neon。
+1. 在 Neon 建一個專案，複製連線網址（打開 **Connection pooling** 的那一條）。
+2. 在 Vercel 匯入這個儲存庫，設定下面的環境變數後部署。之後每次推送到 `main` 都會自動重新部署。
+3. 在 GitHub 儲存庫的 **Settings → Secrets and variables → Actions** 新增 `DATABASE_URL`（同一條連線網址）。
+4. 資料庫一開始是空的：到 GitHub Actions 手動執行一次 **Daily scrape**。
 
-**Vercel 專案要設定的環境變數**（本機測試則複製 `.env.example` 為 `.env.local`）：
+### 環境變數（Vercel）
 
-- `DATABASE_URL`：Neon 的連線網址。到 Neon 專案頁按 **Connect**，打開 **Connection pooling**，
-  複製整條 `postgresql://…`（主機名稱裡有 `-pooler`）。
-  本機不設定的話會用 `data/pglite` 內嵌資料庫（不需要 Neon 帳號）
+| 名稱 | 用途 |
+|------|------|
+| `DATABASE_URL` | Neon 連線網址。必填 |
+| `ADMIN_USER`、`ADMIN_PASSWORD` | 管理後台（`/admin`）的帳號密碼。沒設定時後台不存在（回 404） |
+| `AUTH_USER`、`AUTH_PASSWORD` | 全站密碼。設定後整個網站都要登入才看得到；公開營運時不設 |
+| `GMAIL_USER`＋`GMAIL_APP_PASSWORD`、`BREVO_API_KEY`＋`SENDER_EMAIL`、`RESEND_API_KEY`＋`RESEND_FROM` | 寄通知信用，三種擇一；不設就不寄 |
+| `NOTIFY_EMAIL` | 通知信的收件人 |
+| `CRON_SECRET` | 選填。設定後只有 Vercel 的排程能呼叫看門狗 |
 
-Neon 免費方案要留意的額度（每專案每月）：對外傳輸 5 GB、運算 100 CU-小時、容量 1 GB；
-傳輸或運算用完會整個停到下個月。排程因此只讀需要的欄位（見 `lib/db/client.ts` 的精簡讀取）。
-閒置 5 分鐘資料庫會休眠，下一次查詢自動喚醒；對外公開時升級付費方案即可關閉休眠。
-- `AUTH_USER` / `AUTH_PASSWORD`：站台 Basic Auth 帳號密碼，不設定的話網站不會要求
-  登入（方便本機開發，但正式環境一定要設定，否則任何人都能看到內容）
-- `ADMIN_USER` / `ADMIN_PASSWORD`：管理後台（/admin）的第二層密碼，未設定時後台回 404
-- 寄信（擇一，可不設）：`BREVO_API_KEY`＋`SENDER_EMAIL`，或 `RESEND_API_KEY`＋`RESEND_FROM`；
-  通知收件人 `NOTIFY_EMAIL`
-- `SITE_URL`（選填）：通知信裡的後台連結用，不設則用 Vercel 提供的正式網址
+排程通知網站更新時用的通行碼是從資料庫連線資訊算出來的，網站與排程兩邊只要用同一個資料庫就會一致，不必另外設定。
 
-**GitHub repo 要設定的 Secrets**（Settings → Secrets and variables → Actions）：
-`DATABASE_URL`（同上）。兩個 workflow 都只需要這一個。
+### 免費方案的限制
 
-**部署步驟**：在 Vercel 按 Add New Project → Import 這個 GitHub repo，
-Framework 會自動辨識為 Next.js，貼上上面的環境變數後 Deploy 即可。
-之後每次 push 到 main 都會自動重新部署。
+- **Neon**：每月運算 100 CU-小時（約等於資料庫醒著 400 小時）、容量有上限、閒置 5 分鐘自動休眠。
+  計費看的是「醒著多久」，所以首頁、各分頁這些入口頁都走快取（`lib/cached-listings.ts`），
+  只是進來看一眼的訪客與搜尋引擎不會把資料庫叫醒。
+- **Vercel Hobby**：快取寫入與函式執行都有月額度；排程每天最多一次。
+- **GitHub Actions**：公開儲存庫連續 60 天沒有任何提交時，GitHub 會自動停用排程。這是 GitHub 的規定，
+  不能用程式繞過（自動保活的工具已被 GitHub 以違反服務條款下架）。被停用時看門狗會寄信，
+  到儲存庫的 Actions 頁面把每支排程重新啟用即可。
+- 以目前的做法，大約可以承受每天數百位訪客。超過之後要先看 Neon 後台的實際用量再決定怎麼調整。
 
-**首次部署後資料庫是空的**，到 GitHub Actions 手動觸發一次「Daily scrape」即可；
-也可以在瀏覽器打開 `https://<你的網址>/api/scrape?limit=5` 手動抓一小批測試。
+### 備份與還原
+
+Neon 免費方案自己只能回到 6 小時內的狀態，所以另外每週備份一次（`Weekly backup`）。
+
+- **存什麼**：商品（含分級、審核結果、第一次收錄時間）、價格歷史、補抓進度、瀏覽次數。
+- **不存什麼**：商品介紹文字（每晚的輪替更新會重新抓回來）、同款配對（會重算）、
+  回報表單與任何訪客資料。
+- **放在哪**：GitHub Actions 該次執行的附件，保留 90 天。儲存庫是公開的，所以檔案有加密；
+  金鑰從資料庫帳密算出來，不必另外設定。
+- **還原**：`scripts/restore-backup.ts`，只能倒進全新的空資料庫。解密要用「備份當時」的資料庫連線網址，
+  所以換資料庫或換資料庫密碼之前，舊的那條網址要先留著。
+
+## 維護用的程式
+
+平常不需要執行；資料規則改了之後用來整理既有資料。會寫入的幾支都是不加 `--apply` 時只試跑、印出會改什麼。
+
+| 程式 | 用途 |
+|------|------|
+| `scripts/audit.ts` | 資料體檢，只讀不寫 |
+| `scripts/dedupe-listings.ts` | 合併重複收錄的商品 |
+| `scripts/reprocess-listings.ts` | 用最新的規則重算價格、版本、品名 |
+| `scripts/rematch.ts` | 重算同款配對 |
+| `scripts/rerate.ts` | 重算分級 |
+| `scripts/fix-stock-status.ts` | 修正庫存狀態 |
+| `scripts/notify-site.ts --force` | 手動整理完資料後，通知網站更新快取 |
+| `scripts/backup.ts --check=檔名` | 檢查一個備份檔完不完整、解不解得開 |
+| `scripts/restore-backup.ts` | 把備份倒回全新的空資料庫 |

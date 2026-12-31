@@ -56,7 +56,7 @@ export default async function ReviewPage() {
       <main className="mx-auto max-w-4xl px-4 pb-12 sm:px-6">
         <header className="pb-6 pt-10">
           <p className="overline-label">
-            <Link href="/admin" className="hover:text-sky-300">
+            <Link href="/admin" prefetch={false} className="hover:text-sky-300">
               Admin
             </Link>{" "}
             / Review
@@ -64,7 +64,7 @@ export default async function ReviewPage() {
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-50">商品審核</h1>
           <p className="mt-2 text-sm leading-relaxed text-slate-400">
             共 <span className="font-semibold text-amber-400">{pending.length}</span> 件待審，
-            依工作室分組（同工作室風格一致，看樣本就能整組處理）。
+            程式會自動審核，不必逐件處理；要手動處理時，依工作室分組（同工作室風格一致，看樣本就能整組處理）。
             正常商品按「上架」，門面級按「上架＋精選」，擦邊按「性感系」，裸露按「18+」。
           </p>
           <AdminNav current="/admin/review" />

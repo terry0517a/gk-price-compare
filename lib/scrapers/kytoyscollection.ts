@@ -1,5 +1,5 @@
 import * as cheerio from "cheerio";
-import { normalizeDescription, normalizeVariants, type ScrapedProduct } from "./types";
+import { NoProductDataError, normalizeDescription, normalizeVariants, type ScrapedProduct } from "./types";
 import { metaContent } from "./jsonld";
 
 const BASE_URL = "https://kytoyscollection.easy.co";
@@ -23,7 +23,7 @@ export function extractProductUrls(html: string): string[] {
 // （不二GK 的頁面就是），懶惰比對會在描述中途截斷讓 JSON.parse 失敗。
 export function extractProductJson(html: string): unknown {
   const start = html.indexOf("product:");
-  if (start < 0) throw new Error("Could not find embedded product JSON on page");
+  if (start < 0) throw new NoProductDataError("Could not find embedded product JSON on page");
   const open = html.indexOf("{", start);
   let depth = 0;
   let inString = false;

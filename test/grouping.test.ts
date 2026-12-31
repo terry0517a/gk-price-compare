@@ -2,8 +2,11 @@ import { describe, it, expect } from "vitest";
 import { computeGroups, type GroupInput } from "../lib/grouping";
 import { displayName } from "../lib/display-name";
 import { freshDb } from "./db/helpers";
-import { upsertListing, queryListingsPage, getListingFacets, type Listing } from "../lib/db/client";
+import { upsertListing, getGroupMembers, queryListingsPage, getListingFacets, type Listing } from "../lib/db/client";
 import { enrichAndMatch } from "../lib/scrape-runner";
+import { regroupListings } from "../lib/regroup";
+import { priceComparison } from "../lib/pricing";
+import { isAvailable } from "../lib/popularity";
 
 const L = (id: number, distributor: string, fullPrice: number | null, popularity = 0, extra: Partial<GroupInput> = {}): GroupInput => ({
   id, distributor, fullPrice, popularity, contentRating: "general", isFeatured: false, available: true, ...extra,
@@ -11,7 +14,7 @@ const L = (id: number, distributor: string, fullPrice: number | null, popularity
 const pair = (a: number, b: number, score: number) => ({ listingId: a, matchedListingId: b, score });
 
 describe("computeGroups", () => {
-  it("merges confident matches across stores; the most popular one leads and carries the lowest price", () => {
+  it("merges confident matches across stores; the cheapest one leads and carries the lowest price", () => {
     const groups = computeGroups(
       [L(1, "a", 9000, 50), L(2, "b", 8500, 80), L(3, "c", 8800, 10), L(4, "d", 5000, 99)],
       [pair(1, 2, 0.95), pair(2, 3, 0.9), pair(1, 3, 0.9)],
@@ -43,7 +46,7 @@ describe("computeGroups", () => {
 
     // 全款未知的一方可以合併，但最低價只看已知的
     const unknown = computeGroups([L(1, "a", null, 9), L(2, "b", 2000, 5)], [pair(1, 2, 0.95)]);
-    expect(unknown.get(1)).toEqual({ leadId: 1, sellers: 2, minPrice: 2000 });
+    expect(unknown.get(2)).toEqual({ leadId: 2, sellers: 2, minPrice: 2000 });
   });
 
   it("prefers a buyable lead, and counts sellers and lowest price over buyable members only", () => {
@@ -53,9 +56,19 @@ describe("computeGroups", () => {
     );
     expect(groups.get(2)).toEqual({ leadId: 2, sellers: 2, minPrice: 1000 });
     expect(groups.get(1)?.leadId).toBe(2);
-    // 整組都買不到：退回算全部
+    // 整組都買不到：不能寫「2 家在賣」，當一般商品顯示代表自己的價格
     const gone = computeGroups([L(1, "a", 900, 9, { available: false }), L(2, "b", 800, 1, { available: false })], [pair(1, 2, 0.95)]);
-    expect(gone.get(1)).toEqual({ leadId: 1, sellers: 2, minPrice: 800 });
+    expect(gone.get(2)).toEqual({ leadId: 2, sellers: 1, minPrice: 800 });
+    expect(gone.get(1)?.leadId).toBe(2);
+  });
+
+  it("never lets the whole group's price spread exceed 2x, even when each pair is within it", () => {
+    const groups = computeGroups(
+      [L(1, "a", 1000), L(2, "b", 1900), L(3, "c", 2500)],
+      [pair(1, 2, 0.99), pair(2, 3, 0.95), pair(1, 3, 0.9)],
+    );
+    expect(groups.get(1)?.leadId).toBe(groups.get(2)?.leadId);
+    expect(groups.get(3)?.leadId).toBe(3);
   });
 
   it("featured items lead their group", () => {
@@ -109,5 +122,40 @@ describe("listing page: merged cards, unavailable hidden by default, image-revie
 
     // 作品件數與預設列表一致：同款只算一次、買不到的不算
     expect((await getListingFacets(db, "general")).series).toEqual([["七龍珠", 1]]);
+  });
+
+  it("card and item page agree; regroupListings refreshes them after a price or stock change", async () => {
+    const db = await freshDb();
+    // 26285 那一組：原本的代表已售完，還有貨的 6,700 那家跟著從列表消失
+    await upsertListing(db, make({ distributor: "kytoyscollection", name: "【GK預購】哈基米（ハキミ）工作室-明系列第四彈小愛同學 機甲愛彌斯 鳴潮", price: 6800, fullPrice: 6800, stockStatus: "sold_out" }));
+    await upsertListing(db, make({ distributor: "toystation", name: "【預購】機甲愛彌斯 明系列 第四彈小愛同學 X 哈基米（ハキミ）-Studio", price: 6700, fullPrice: 6700, stockStatus: "in_stock" }));
+    await upsertListing(db, make({ distributor: "gknation", name: "哈基米（ハキミ）工作室-明系列第四彈小愛同學 機甲愛彌斯", price: 6900, fullPrice: 6900 }));
+    await enrichAndMatch(db);
+
+    const check = async (sellers: number, minPrice: number) => {
+      const page = await queryListingsPage(db, base);
+      expect(page.total).toBe(1);
+      const card = page.items[0];
+      expect(card).toMatchObject({ groupSellers: sellers, groupMinPrice: minPrice });
+      const members = await getGroupMembers(db, card.id);
+      expect(members).toHaveLength(3);
+      const r = priceComparison(members.map((m) => ({ ...m, available: isAvailable(m.name, m.stockStatus) })));
+      expect(r).toMatchObject({ sellers, minPrice });
+      // 從組裡任何一件進去，看到的都是同一組
+      for (const m of members) {
+        expect((await getGroupMembers(db, m.id)).map((x) => x.id).sort()).toEqual(members.map((x) => x.id).sort());
+      }
+      return card;
+    };
+    expect((await check(2, 6700)).distributor).toBe("toystation");
+
+    // 補抓後庫存與價格變了：不重算配對，只重算分組
+    await db.execute("UPDATE listings SET stock_status = 'sold_out' WHERE distributor = 'toystation'");
+    await db.execute("UPDATE listings SET stock_status = 'preorder', full_price = 6500, price = 6500 WHERE distributor = 'kytoyscollection'");
+    expect((await regroupListings(db, { apply: false })).changed).toBeGreaterThan(0);
+    expect((await queryListingsPage(db, base)).items[0]?.groupMinPrice ?? null).not.toBe(6500);
+    expect(await regroupListings(db)).toMatchObject({ groups: 1, members: 3 });
+    expect((await check(2, 6500)).distributor).toBe("kytoyscollection");
+    expect((await regroupListings(db)).changed).toBe(0);
   });
 });

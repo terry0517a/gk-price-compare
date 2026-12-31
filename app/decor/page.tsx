@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { getDb, queryListingsPage } from "@/lib/db/client";
-import { getCachedFacets } from "@/lib/cached-listings";
+import { getCachedFacets, getListingsPage } from "@/lib/cached-listings";
 import { listingsSearchString, parseListingsParams } from "@/lib/listings-query";
 import ListingsBrowser from "../listings-browser";
 import SiteHeader, { PAGE_WIDTH, PAGE_GUTTER } from "../site-header";
+import SiteFooter from "../site-footer";
 
 export const dynamic = "force-dynamic";
 
@@ -17,9 +17,8 @@ interface PageProps {
 
 export default async function DecorPage({ searchParams }: PageProps) {
   const query = parseListingsParams(await searchParams, "general", "decor");
-  const db = await getDb();
   const [page, facets] = await Promise.all([
-    queryListingsPage(db, query),
+    getListingsPage(query),
     getCachedFacets("general", "decor"),
   ]);
 
@@ -28,10 +27,10 @@ export default async function DecorPage({ searchParams }: PageProps) {
       <SiteHeader searchPath="/decor" q={query.q} />
       <main className={`mx-auto ${PAGE_WIDTH} ${PAGE_GUTTER} py-10`}>
         <header className="mb-6">
-          <Link href="/" className="text-xs text-sky-400 hover:text-sky-300">
+          <Link href="/" prefetch={false} className="inline-flex min-h-10 items-center text-xs text-sky-400 hover:text-sky-300">
             ← 返回首頁
           </Link>
-          <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-50">
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-50">
             框畫・周邊
           </h1>
           <p className="mt-1.5 text-sm text-slate-400">
@@ -54,6 +53,8 @@ export default async function DecorPage({ searchParams }: PageProps) {
             facets={facets}
           />
         )}
+
+        <SiteFooter />
       </main>
     </>
   );

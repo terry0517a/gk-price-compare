@@ -80,7 +80,8 @@ async function main() {
 
   section("同款配對");
   const pairs = computeMatches(
-    all.map((l) => ({ id: l.id, distributor: l.distributor, name: l.name })),
+    // 和每晚整理傳一樣的欄位（價格也是判斷同款的依據），兩邊算出來才會一致
+    all.map((l) => ({ id: l.id, distributor: l.distributor, name: l.name, fullPrice: l.fullPrice })),
   );
   const stored = await db.execute("SELECT COUNT(*) AS n FROM listing_matches");
   console.log(`演算法算出 ${pairs.length / 2} 組 / 資料庫存 ${Number(stored.rows[0].n) / 2} 組`);

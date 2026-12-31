@@ -4,7 +4,15 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 
 // 橫向捲動列：桌機滑鼠沒辦法橫向捲，所以兩側放箭頭按鈕（觸控裝置照常用手指滑，不顯示箭頭）。
 // 捲到頭的那一側箭頭會隱藏，內容不足一列時兩邊都不顯示
-export default function ScrollRow({ children, label }: { children: ReactNode; label: string }) {
+export default function ScrollRow({
+  children,
+  label,
+  className = "",
+}: {
+  children: ReactNode;
+  label: string;
+  className?: string;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [canLeft, setCanLeft] = useState(false);
   const [canRight, setCanRight] = useState(false);
@@ -42,7 +50,7 @@ export default function ScrollRow({ children, label }: { children: ReactNode; la
           ‹
         </button>
       )}
-      <div ref={ref} className="no-scrollbar flex gap-3 overflow-x-auto pb-1.5">
+      <div ref={ref} className={`no-scrollbar flex gap-3 overflow-x-auto pb-1.5 ${className}`}>
         {children}
       </div>
       {canRight && (

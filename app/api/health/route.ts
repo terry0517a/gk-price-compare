@@ -1,47 +1,11 @@
 import { NextResponse } from "next/server";
-import { databaseUrl, getDb, isWriteBlocked } from "@/lib/db/client";
-import { isEmailConfigured, pickProvider, notifyTo, senderEmail } from "@/lib/email";
 
-export const dynamic = "force-dynamic";
+// 公開的「網站還活著嗎」。刻意不查資料庫、不透露任何內部狀態：
+// - 這支沒有密碼保護，誰都打得到；資料庫筆數、錯誤訊息、有沒有設後台密碼，都不該給外人看
+// - 有人拿它當監控每幾分鐘打一次的話，查資料庫會讓免費資料庫整天醒著，把額度用完
+// 詳細的診斷在 /api/admin/health（要後台密碼）
+export const dynamic = "force-static";
 
-export async function GET() {
-  const urlSet = databaseUrl() !== null;
-  // 設定診斷（只回報「有沒有設」，不回報值）
-  const email = {
-    configured: isEmailConfigured(),
-    provider: pickProvider(), // brevo > resend > gmail
-    // 只回報有沒有設定：拿掉站台密碼後這支是公開的，不能把信箱地址露出去
-    fromSet: Boolean(senderEmail()),
-    toSet: Boolean(notifyTo()),
-  };
-  const adminAuthSet = Boolean(
-    process.env.ADMIN_USER?.trim() && process.env.ADMIN_PASSWORD?.trim(),
-  );
-
-  try {
-    const db = await getDb();
-    const result = await db.execute("SELECT COUNT(*) AS count FROM listings");
-    const pending = await db.execute(
-      "SELECT COUNT(*) AS count FROM listings WHERE review_status = 'pending'",
-    );
-    return NextResponse.json({
-      ok: true,
-      databaseUrlSet: urlSet,
-      // 資料庫唯讀＝抓取存不進去
-      databaseReadOnly: isWriteBlocked(db),
-      listingCount: Number(result.rows[0].count),
-      pendingReview: Number(pending.rows[0].count),
-      email,
-      adminAuthSet,
-    });
-  } catch (err) {
-    return NextResponse.json(
-      {
-        ok: false,
-        databaseUrlSet: urlSet,
-        error: err instanceof Error ? `${err.name}: ${err.message}` : String(err),
-      },
-      { status: 500 },
-    );
-  }
+export function GET() {
+  return NextResponse.json({ ok: true });
 }

@@ -3,7 +3,7 @@
 //
 // 改結構時：語句必須可以重複執行（IF NOT EXISTS），並把 SCHEMA_VERSION 加一。
 // 網站啟動時只要版本一致就完全不碰結構，版本落後才會跑一次下面整段。
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 11;
 
 // 幾個設計決定：
 // - 時間欄位維持 ISO 字串（TEXT）：與原本 Turso 的資料、程式裡的字串比較完全相容
@@ -127,6 +127,56 @@ CREATE TABLE IF NOT EXISTS backfill_skipped (
   skipped_at TEXT COLLATE "C" NOT NULL
 );
 
+-- 版本 10（2026-12）：輪替重抓的失敗處理與重複收錄
+-- fail_count＝連續重抓失敗次數（成功歸零，滿 3 次標售完）；last_checked_at＝最後一次嘗試的時間，失敗也算，
+-- 用來排隊。不沿用 scraped_at：那是頁面上「最後更新」的時間，沒抓成功不能假裝有更新
+ALTER TABLE listings ADD COLUMN IF NOT EXISTS fail_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE listings ADD COLUMN IF NOT EXISTS last_checked_at TEXT COLLATE "C";
+-- duplicate_of＝這一列與哪一列是同一個商品頁（被收錄兩次）；有值的列一律是隱藏狀態，不重抓、不配對
+ALTER TABLE listings ADD COLUMN IF NOT EXISTS duplicate_of INTEGER;
+-- 補抓時抓不成功的網址與次數：滿 3 次就跳過，不再每晚重試
+CREATE TABLE IF NOT EXISTS backfill_failures (
+  source_url TEXT COLLATE "C" PRIMARY KEY,
+  distributor TEXT COLLATE "C" NOT NULL,
+  fails INTEGER NOT NULL DEFAULT 1,
+  last_failed_at TEXT COLLATE "C" NOT NULL
+);
+
+-- 版本 11：限流、瀏覽去重、排程心跳。
+-- rate_limits／view_hits 只存「雜湊過的來源」（看不出原本的 IP），而且只留兩天（purgeExpiredCounters）
+CREATE TABLE IF NOT EXISTS rate_limits (
+  bucket TEXT COLLATE "C" NOT NULL,
+  key TEXT COLLATE "C" NOT NULL,
+  window_start TEXT COLLATE "C" NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (bucket, key, window_start)
+);
+CREATE TABLE IF NOT EXISTS view_hits (
+  day TEXT COLLATE "C" NOT NULL,
+  listing_id INTEGER NOT NULL,
+  visitor TEXT COLLATE "C" NOT NULL,
+  PRIMARY KEY (day, listing_id, visitor)
+);
+-- 每支排程跑完記一筆；看門狗（/api/cron/watchdog）據此判斷「該跑的有沒有跑」
+CREATE TABLE IF NOT EXISTS job_runs (
+  job TEXT COLLATE "C" PRIMARY KEY,
+  last_run_at TEXT COLLATE "C" NOT NULL,
+  last_success_at TEXT COLLATE "C",
+  last_ok INTEGER NOT NULL DEFAULT 1,
+  summary TEXT
+);
+-- 零散的全站狀態（例如上次寄出告警信的時間）
+CREATE TABLE IF NOT EXISTS site_state (
+  key TEXT COLLATE "C" PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TEXT COLLATE "C" NOT NULL
+);
+-- 資料庫「哪幾個 5 分鐘區間有被用到」。Neon 免費方案每月能醒著的時數有限，
+-- 看門狗靠這張表估算本月已經用了多少，快用完之前先通知站長（一個月最多八千多列）
+CREATE TABLE IF NOT EXISTS db_slots (
+  slot INTEGER PRIMARY KEY
+);
+
 ALTER TABLE schema_version ENABLE ROW LEVEL SECURITY;
 ALTER TABLE listings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE listing_matches ENABLE ROW LEVEL SECURITY;
@@ -134,4 +184,10 @@ ALTER TABLE feedback ENABLE ROW LEVEL SECURITY;
 ALTER TABLE price_history ENABLE ROW LEVEL SECURITY;
 ALTER TABLE backfill_progress ENABLE ROW LEVEL SECURITY;
 ALTER TABLE backfill_skipped ENABLE ROW LEVEL SECURITY;
+ALTER TABLE backfill_failures ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rate_limits ENABLE ROW LEVEL SECURITY;
+ALTER TABLE view_hits ENABLE ROW LEVEL SECURITY;
+ALTER TABLE job_runs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE site_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE db_slots ENABLE ROW LEVEL SECURITY;
 `;

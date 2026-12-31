@@ -167,23 +167,22 @@ async function sendViaGmail(
   });
 }
 
-// 呼叫端請用 void 不要 await（寄信與否都不影響回報已入庫）
-export async function sendFeedbackNotification(
-  category: FeedbackCategory,
-  message: string,
-  contact: string | null,
-): Promise<void> {
+/**
+ * 寄一封信給站長。成功回 true；沒設定寄信管道、逾時或被拒都回 false（不丟例外）。
+ * 無論哪個管道，最多 SEND_TIMEOUT_MS 後放棄，絕不無限等待
+ */
+export async function sendEmail(
+  subject: string,
+  text: string,
+  replyTo: string | null = null,
+): Promise<boolean> {
   const provider = pickProvider();
-  if (provider === "none") return;
+  if (provider === "none") return false;
 
-  const { subject, text } = buildFeedbackEmail(category, message, contact);
-  // 對方留的是 email 時設為回覆地址，站長按「回覆」就直接聯絡到對方
-  const replyTo = replyToFor(contact);
-
-  // 無論哪個管道，最多 SEND_TIMEOUT_MS 後放棄，絕不無限等待
-  const timeout = new Promise<never>((_, reject) =>
-    setTimeout(() => reject(new Error("email send timeout")), SEND_TIMEOUT_MS),
-  );
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("email send timeout")), SEND_TIMEOUT_MS);
+  });
 
   try {
     const send =
@@ -200,7 +199,22 @@ export async function sendFeedbackNotification(
               replyTo,
             );
     await Promise.race([send, timeout]);
+    return true;
   } catch (err) {
-    console.error("feedback email failed:", err instanceof Error ? err.message : err);
+    console.error("email failed:", err instanceof Error ? err.message : err);
+    return false;
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+// 回報通知。寄信與否都不影響回報已入庫
+export async function sendFeedbackNotification(
+  category: FeedbackCategory,
+  message: string,
+  contact: string | null,
+): Promise<void> {
+  const { subject, text } = buildFeedbackEmail(category, message, contact);
+  // 對方留的是 email 時設為回覆地址，站長按「回覆」就直接聯絡到對方
+  await sendEmail(subject, text, replyToFor(contact));
 }

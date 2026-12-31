@@ -19,12 +19,21 @@ const ACCESSORY = /裝飾畫|掛畫|冰箱貼|檯曆|桌曆|海報|展示盒|防
 
 // 店家寫在商品名裡的「已經買不到」
 // 資料庫查詢也用同一份（lib/db/client.ts 的「預設不顯示買不到的商品」），所以存成字串
-export const UNAVAILABLE_PATTERN = "結單|售罄|絕版|截單|代購請聊聊|受鑿|售完";
+// 「隨時結單」是還在收單的提醒，不算
+export const UNAVAILABLE_PATTERN = "(?<!隨時)結單|售罄|絕版|截單|代購請聊聊|受鑿|售完|完售";
 const UNAVAILABLE = new RegExp(UNAVAILABLE_PATTERN);
 
 // 與資料庫的 AVAILABLE_ONLY 條件一致
 export function isAvailable(name: string, stockStatus: StockStatus): boolean {
   return stockStatus !== "sold_out" && !UNAVAILABLE.test(name);
+}
+
+// 入庫前的庫存定案：店家常常只改品名、不改庫存欄位（夢迴玩物「已結單」四千多件仍標有貨），品名寫明買不到的以品名為準；
+// 名稱寫「預購」卻標現貨的（玩驛）是預購。同時寫了「現貨」的不猜，照頁面給的
+export function settleStockStatus(name: string, scraped: StockStatus): StockStatus {
+  if (scraped === "sold_out" || UNAVAILABLE.test(name)) return "sold_out";
+  if (scraped === "in_stock" && name.includes("預購") && !name.includes("現貨")) return "preorder";
+  return scraped;
 }
 
 export interface PopularityInput {
@@ -37,6 +46,13 @@ export interface PopularityInput {
   otherSellers: number;
   // 最近 30 天訪客實際點進商品頁的次數（沒有統計時當 0）
   recentViews?: number;
+}
+
+// 真實點擊的加分：越多越高，但越後面加得越少（6 次 +24、30 次 +48、126 次 +72，上限 +80）。
+// 同一位訪客同一天對同一件商品只算一次（lib/db/limits.ts），所以要很多不同的人看過才會衝到上限；
+// 原本每次 +4、20 次就到頂，少數幾個人就能把一件商品推到最前面
+export function viewBoost(views: number): number {
+  return Math.min(80, Math.round(12 * Math.log2(1 + Math.max(0, views) / 2)));
 }
 
 export function popularityScore(l: PopularityInput): number {
@@ -59,8 +75,7 @@ export function popularityScore(l: PopularityInput): number {
   else if (l.fullPrice >= 3000) score += 12;
   else if (l.fullPrice < 800) score -= 15;
 
-  // 真實點擊：每次 +4、上限 +80。上限讓單一商品被刷也蓋不過精選與其他條件太多
-  score += Math.min((l.recentViews ?? 0) * 4, 80);
+  score += viewBoost(l.recentViews ?? 0);
 
   if (!l.hasImage) score -= 200;
   if (l.stockStatus === "in_stock") score += 15;

@@ -14,7 +14,7 @@ export default function AdminNav({ current }: { current: string }) {
       {LINKS.map(([href, label]) => (
         <Link
           key={href}
-          href={href}
+          href={href} prefetch={false}
           className={`rounded-lg border px-3 py-1.5 text-xs transition ${
             href === current
               ? "border-sky-400/60 bg-sky-400/15 text-sky-200"

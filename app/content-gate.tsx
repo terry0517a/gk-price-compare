@@ -1,109 +1,131 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ageCookieString, hasAgeCookie } from "@/lib/age";
 
-// 進入確認閘門（18+ 與性感系共用）。確認結果記在 localStorage；
-// 無痕模式存不了時以記憶體備援，本次瀏覽內有效。
-interface GateStore {
-  listeners: Set<() => void>;
-  memory: boolean;
-}
+// 年齡聲明閘門：性感系與 18+ 共用同一個「我已滿 18 歲」聲明，聲明過一次兩區都能看。
+// 聲明記在 cookie（lib/age.ts）。這個元件只負責畫面：要不要送出商品資料由伺服器決定，
+// 沒聲明過的訪客拿到的網頁裡只有這個畫面，沒有任何商品的名稱、圖片或價格。
+// 以前的做法（記在 localStorage、內容照送只是不畫出來）不沿用，以前按過的人要重新聲明一次
+export const AGE_CONFIRM_LABEL = "我已滿 18 歲";
 
-const stores = new Map<string, GateStore>();
+const listeners = new Set<() => void>();
 
-function getStore(key: string): GateStore {
-  let store = stores.get(key);
-  if (!store) {
-    store = { listeners: new Set(), memory: false };
-    stores.set(key, store);
-  }
-  return store;
-}
-
-function readConfirmed(key: string): boolean {
-  if (getStore(key).memory) return true;
+function readConfirmed(): boolean {
   try {
-    return localStorage.getItem(key) === "1";
+    return hasAgeCookie(document.cookie);
   } catch {
     return false;
   }
 }
 
-// 寫入放在元件外：React 不允許在 hook 回呼裡改動已交給 hook 的物件
-// （store 是 useCallback 的依賴），改由模組層函式持有並通知訂閱者。
-function confirmGate(key: string): void {
-  const store = getStore(key);
-  store.memory = true;
+/** 記下聲明。回傳有沒有記成功（瀏覽器停用 cookie 時記不住） */
+export function confirmAge(): boolean {
   try {
-    localStorage.setItem(key, "1");
+    document.cookie = ageCookieString(location.protocol === "https:");
   } catch {
-    // 存不了就只靠記憶體備援
+    // 寫不進去就當作沒記成功
   }
-  store.listeners.forEach((l) => l());
+  listeners.forEach((l) => l());
+  return readConfirmed();
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  // 在別的分頁聲明過、或按上一頁回到舊畫面時，回到這個分頁要重新看一次 cookie
+  window.addEventListener("focus", listener);
+  window.addEventListener("pageshow", listener);
+  document.addEventListener("visibilitychange", listener);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener("focus", listener);
+    window.removeEventListener("pageshow", listener);
+    document.removeEventListener("visibilitychange", listener);
+  };
+}
+
+/** 這台裝置聲明過年滿 18 歲了沒（伺服器端與剛載入時一律當作還沒） */
+export function useAgeConfirmed(): boolean {
+  return useSyncExternalStore(subscribe, readConfirmed, () => false);
 }
 
 export default function ContentGate({
-  storageKey,
   badge,
   title,
   description,
-  confirmLabel,
-  children,
 }: {
-  storageKey: string;
   badge: string;
   title: string;
   description: string;
-  confirmLabel: string;
-  children: React.ReactNode;
 }) {
-  const store = getStore(storageKey);
+  const router = useRouter();
+  const confirmed = useAgeConfirmed();
+  const [blocked, setBlocked] = useState(false);
+  const [stuck, setStuck] = useState(false);
+  const requested = useRef(false);
 
-  const subscribe = useCallback(
-    (listener: () => void) => {
-      store.listeners.add(listener);
-      return () => {
-        store.listeners.delete(listener);
-      };
-    },
-    [store],
-  );
+  // 聲明過了：請伺服器把這一頁真正的內容送過來（這個畫面還在，就表示伺服器上次沒看到聲明）
+  useEffect(() => {
+    if (!confirmed || requested.current) return;
+    requested.current = true;
+    router.refresh();
+  }, [confirmed, router]);
 
-  const confirmed = useSyncExternalStore(
-    subscribe,
-    () => readConfirmed(storageKey),
-    () => false,
-  );
+  // 正常情況下內容一到這個畫面就會被換掉；等太久還在，就請訪客自己重新整理
+  useEffect(() => {
+    if (!confirmed) return;
+    const timer = window.setTimeout(() => setStuck(true), 8000);
+    return () => window.clearTimeout(timer);
+  }, [confirmed]);
 
-  const confirm = useCallback(() => confirmGate(storageKey), [storageKey]);
-
-  if (!confirmed) {
-    return (
-      <div className="mx-auto mt-24 max-w-md px-5">
-        <div className="glass rounded-xl p-8 text-center">
-          <p className="text-xs font-medium tracking-widest text-amber-400">{badge}</p>
-          <h1 className="mt-3 text-lg font-semibold text-slate-100">{title}</h1>
-          <p className="mt-2 text-sm leading-relaxed text-slate-400">{description}</p>
+  return (
+    <div className="mx-auto mt-24 max-w-md px-5">
+      <div className="glass rounded-xl p-8 text-center">
+        <p className="text-xs font-medium tracking-widest text-amber-400">{badge}</p>
+        <h1 className="mt-3 text-lg font-semibold text-slate-100">{title}</h1>
+        <p className="mt-2 text-sm leading-relaxed text-slate-400">{description}</p>
+        {confirmed ? (
+          stuck ? (
+            <div className="mt-6">
+              <p className="text-sm text-slate-400">已記下聲明，但頁面沒有自動更新。</p>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="btn-primary mt-3 px-5 py-2.5 text-sm font-medium text-white transition"
+              >
+                重新整理
+              </button>
+            </div>
+          ) : (
+            <p className="mt-6 text-sm text-slate-400" role="status">
+              載入中…
+            </p>
+          )
+        ) : (
           <div className="mt-6 flex justify-center gap-3">
             <button
               type="button"
-              onClick={confirm}
+              onClick={() => setBlocked(!confirmAge())}
               className="btn-primary px-5 py-2.5 text-sm font-medium text-white transition"
             >
-              {confirmLabel}
+              {AGE_CONFIRM_LABEL}
             </button>
             <Link
-              href="/"
+              href="/" prefetch={false}
               className="glass glass-hover rounded-lg px-5 py-2.5 text-sm text-slate-300"
             >
               返回首頁
             </Link>
           </div>
-        </div>
+        )}
+        {blocked && !confirmed && (
+          <p className="mt-4 text-xs leading-relaxed text-rose-400" role="alert">
+            瀏覽器沒有讓本站儲存 Cookie，所以記不住這個聲明。請允許本站使用 Cookie 後再按一次。
+          </p>
+        )}
       </div>
-    );
-  }
-
-  return <>{children}</>;
+    </div>
+  );
 }

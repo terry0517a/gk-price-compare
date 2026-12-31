@@ -1,18 +1,27 @@
 "use client";
 
 import { useState } from "react";
+import { emailHint, isValidEmail } from "./form-logic";
 
 export default function FeedbackForm({
   initialCategory = "issue",
+  initialMessage = "",
 }: {
   initialCategory?: "issue" | "partnership";
+  initialMessage?: string;
 }) {
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(initialMessage);
   const [contact, setContact] = useState("");
   const [website, setWebsite] = useState("");
   const [errorText, setErrorText] = useState("");
   const [category, setCategory] = useState<"issue" | "partnership">(initialCategory);
   const [status, setStatus] = useState<"idle" | "sending" | "done" | "error">("idle");
+
+  // 改內容或換類別後，上一次的錯誤訊息就不適用了
+  const clearError = () => {
+    setErrorText("");
+    setStatus((s) => (s === "error" ? "idle" : s));
+  };
 
   async function submit() {
     if (!message.trim() || status === "sending") return;
@@ -50,7 +59,7 @@ export default function FeedbackForm({
         <button
           type="button"
           onClick={() => setStatus("idle")}
-          className="mt-5 text-sm text-sky-400 hover:text-sky-300"
+          className="mt-4 min-h-10 px-3 text-sm text-sky-400 hover:text-sky-300"
         >
           再送出一則
         </button>
@@ -59,6 +68,7 @@ export default function FeedbackForm({
   }
 
   const isPartnership = category === "partnership";
+  const hint = emailHint(category, message, contact);
 
   return (
     <div className="glass rounded-xl p-5 sm:p-6">
@@ -84,7 +94,10 @@ export default function FeedbackForm({
           <button
             key={value}
             type="button"
-            onClick={() => setCategory(value)}
+            onClick={() => {
+              setCategory(value);
+              clearError();
+            }}
             className={`rounded-lg border px-3 py-2.5 text-left transition ${
               category === value
                 ? "border-sky-400/60 bg-sky-400/10"
@@ -94,7 +107,7 @@ export default function FeedbackForm({
             <p className={`text-sm font-medium ${category === value ? "text-sky-300" : "text-slate-300"}`}>
               {label}
             </p>
-            <p className="mt-0.5 text-[11px] text-slate-500">{desc}</p>
+            <p className="mt-0.5 text-xs text-slate-500">{desc}</p>
           </button>
         ))}
       </div>
@@ -106,7 +119,10 @@ export default function FeedbackForm({
       <textarea
         id="fb-message"
         value={message}
-        onChange={(e) => setMessage(e.target.value)}
+        onChange={(e) => {
+          setMessage(e.target.value);
+          clearError();
+        }}
         rows={5}
         maxLength={2000}
         placeholder={
@@ -127,11 +143,21 @@ export default function FeedbackForm({
         id="fb-contact"
         type={isPartnership ? "email" : "text"}
         value={contact}
-        onChange={(e) => setContact(e.target.value)}
+        onChange={(e) => {
+          setContact(e.target.value);
+          clearError();
+        }}
         maxLength={200}
+        aria-invalid={hint ? true : undefined}
+        aria-describedby={hint ? "fb-contact-hint" : undefined}
         placeholder={isPartnership ? "your-name@example.com" : "Email、LINE ID 或其他"}
         className="glass mt-2 w-full rounded-lg px-3.5 py-2.5 text-base text-slate-100 placeholder-slate-500 outline-none focus:border-sky-400/50 sm:text-sm"
       />
+      {hint && (
+        <p id="fb-contact-hint" className="mt-2 text-xs text-red-400">
+          {hint}
+        </p>
+      )}
 
       {status === "error" && (
         <p className="mt-3 text-sm text-red-400">{errorText || "送出失敗，請再試一次或直接來信。"}</p>
@@ -142,7 +168,7 @@ export default function FeedbackForm({
         onClick={submit}
         disabled={
           !message.trim() ||
-          (isPartnership && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(contact.trim())) ||
+          (isPartnership && !isValidEmail(contact)) ||
           status === "sending"
         }
         className="mt-5 w-full btn-primary px-6 py-3 text-sm font-medium text-white transition disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"

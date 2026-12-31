@@ -1,0 +1,41 @@
+# 每週備份：Neon 免費方案自己只能回到 6 小時內的狀態，這裡另外每週留一份。
+# 做法：把商品資料讀出來 → 壓縮 → 加密 → 存成這次執行的附件（保留 90 天，所以隨時約有 13 份）。
+# 附件在公開儲存庫裡登入 GitHub 的人都下載得到，所以內容是加密的；金鑰從資料庫帳密衍生，不必另外設定。
+# 備份不含回報表單與任何訪客資料。還原方式見 scripts/restore-backup.ts
+name: Weekly backup
+
+on:
+  schedule:
+    - cron: "37 3 * * 0"   # UTC 週日 03:37 ＝ 台北週日 11:37（避開每晚的抓取時段）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Write the encrypted backup file
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: npx tsx scripts/backup.ts --out=backup/gk-backup.bin
+      - name: Keep the file with this run
+        uses: actions/upload-artifact@v7
+        with:
+          name: gk-backup-${{ github.run_number }}
+          path: backup/gk-backup.bin
+          retention-days: 90
+          if-no-files-found: error
+          # 已經壓縮並加密過，再壓一次沒有用
+          compression-level: 0

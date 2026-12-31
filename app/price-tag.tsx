@@ -2,8 +2,8 @@ import { priceDisplay } from "@/lib/pricing";
 import type { ProductVariant } from "@/lib/scrapers/types";
 
 const SIZES = {
-  sm: { main: "text-sm font-bold", unit: "text-[10px]", sub: "text-[10px]" },
-  md: { main: "text-base font-semibold sm:text-lg", unit: "text-xs", sub: "text-[11px]" },
+  sm: { main: "text-sm font-bold", unit: "text-xs", sub: "text-xs" },
+  md: { main: "text-base font-semibold sm:text-lg", unit: "text-xs", sub: "text-xs" },
   lg: { main: "text-3xl font-bold", unit: "text-sm", sub: "text-xs" },
 };
 
@@ -15,6 +15,8 @@ export default function PriceTag({
   grouped = false,
 }: {
   listing: {
+    // 有給品名時，「起」（有沒有好幾種全款價）的判斷才會和商品頁的版本表一致
+    name?: string;
     price: number;
     fullPrice: number | null;
     depositPrice: number | null;

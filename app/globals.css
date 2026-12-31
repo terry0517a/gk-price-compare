@@ -21,7 +21,8 @@
   --color-slate-300: #2e2e2e;
   --color-slate-400: #4d4d4d;
   --color-slate-500: #666666;
-  --color-slate-600: #8a8578;
+  /* slate-600 在紙色底上要有 4.5:1 以上的對比（原本 #8a8578 只有 3.26） */
+  --color-slate-600: #6b665a;
   --color-slate-700: #c9c4b8;
   --color-slate-800: #e3ded2;
   --color-slate-900: #f4f1ea;
@@ -95,6 +96,63 @@ body {
   background: var(--ink);
 }
 
+/* ── 鍵盤焦點：Tab 到哪裡要看得出來 ── */
+
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 卡片與橫向捲動列會裁掉超出的部分，外框要畫在裡面或畫在整張卡片上 */
+.scroll-row a:focus-visible {
+  outline-offset: -3px;
+}
+
+.card:has(.card-link:focus-visible) {
+  outline: 3px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.card-link:focus-visible {
+  outline: none;
+}
+
+/* ── 列表卡片上的收藏鈕 ── */
+
+.card-fav {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+  z-index: 15;
+  width: 2.5rem;
+  height: 2.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  border: 2px solid var(--ink);
+  font-size: 1.35rem;
+  line-height: 1;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.card-fav[aria-pressed="true"] {
+  background: #ffe14d;
+}
+
+.card-fav-note {
+  position: absolute;
+  top: 3.25rem;
+  right: 0.4rem;
+  z-index: 15;
+  background: var(--ink);
+  color: #ffffff;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
 /* ── 下拉選單 ───────── */
 
 .select {
@@ -143,6 +201,10 @@ body {
   border-color: #ffffff;
 }
 
+.site-header :focus-visible {
+  outline-color: var(--marker);
+}
+
 @media (min-width: 640px) {
   .site-header {
     position: sticky;
@@ -162,6 +224,13 @@ body {
   color: #ffffff;
   transform: skewX(-6deg);
   white-space: nowrap;
+}
+
+/* 手機上 LOGO 縮小一點，跟五個導覽連結擠得進同一列 */
+@media (max-width: 639px) {
+  .logo {
+    font-size: 1.25rem;
+  }
 }
 
 .logo b {
@@ -186,6 +255,16 @@ body {
   transition: transform 0.12s ease;
 }
 
+/* 手機上標籤要夠大才點得到 */
+@media (max-width: 639px) {
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3em;
+    min-height: 2.5rem;
+  }
+}
+
 .chip:hover {
   transform: skewX(-8deg) translate(-1px, -1px);
 }
@@ -197,7 +276,11 @@ body {
 
 .chip-count {
   font-weight: 500;
-  opacity: 0.6;
+  opacity: 0.75;
+}
+
+.chip-active .chip-count {
+  opacity: 1;
 }
 
 /* ── 區塊標題：粗斜體＋黃色螢光筆 ── */
@@ -230,7 +313,7 @@ body {
   display: inline-block;
   border: 2px solid var(--ink);
   padding: 0.05rem 0.45rem;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 900;
   line-height: 1.5;
   white-space: nowrap;
@@ -405,5 +488,13 @@ body {
 @media (hover: hover) and (pointer: fine) {
   .scroll-arrow {
     display: flex;
+  }
+}
+/* 作品標籤列在手機上也顯示箭頭（否則看不出可以往右滑）；桌機會換行、用不到 */
+@media (max-width: 639px) {
+  .series-row .scroll-arrow {
+    display: flex;
+    width: 2.5rem;
+    height: 2.5rem;
   }
 }

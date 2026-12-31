@@ -1,4 +1,4 @@
-import { normalizeDescription, normalizeVariants, type ProductVariant, type ScrapedProduct } from "./types";
+import { NoProductDataError, normalizeDescription, normalizeVariants, type ProductVariant, type ScrapedProduct } from "./types";
 
 export function extractProductUrlsFromSitemap(xml: string, limit?: number): string[] {
   const urls = new Set<string>();
@@ -69,18 +69,18 @@ export function parseProductPage(html: string): ScrapedProduct {
   }
 
   if (!data?.name || data.offers?.price === undefined) {
-    throw new Error("Could not find Product JSON-LD on page");
+    throw new NoProductDataError("Could not find Product JSON-LD on page");
   }
 
   const availability = data.offers.availability ?? "";
   let stockStatus: ScrapedProduct["stockStatus"];
-  // toyer 的預購商品 JSON-LD 一律標 OutOfStock，名稱才是可否下單的依據
-  if (data.name.includes("結單")) {
+  // 預購也看庫存：收單中的預購標 InStock（不限量），截止後標 OutOfStock（數量 0、不允許超賣）＝不能下單。
+  // 2026-12-30 實抓 12 頁，JSON-LD 與版本庫存兩個訊號完全一致。
+  // 「已售完」「加入購物車」這些字每一頁都有（樣板），不能當訊號
+  if (data.name.includes("結單") || availability.includes("OutOfStock")) {
     stockStatus = "sold_out";
   } else if (data.name.includes("預購")) {
     stockStatus = "preorder";
-  } else if (availability.includes("OutOfStock")) {
-    stockStatus = "sold_out";
   } else {
     stockStatus = "in_stock";
   }

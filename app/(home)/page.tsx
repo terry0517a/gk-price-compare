@@ -1,10 +1,11 @@
 import Link from "next/link";
 import ScrollRow from "../scroll-row";
-import { getDb, queryListingsPage, type ListingSummary } from "@/lib/db/client";
+import type { ListingSummary } from "@/lib/db/client";
 import {
   getCachedComparablePairs,
   getCachedFacets,
   getCachedHomeSections,
+  getListingsPage,
 } from "@/lib/cached-listings";
 import { listingsSearchString, parseListingsParams } from "@/lib/listings-query";
 import { DISTRIBUTOR_INFO, distributorLabel } from "@/lib/distributors";
@@ -22,6 +23,7 @@ function MiniCard({ listing }: { listing: ListingSummary; index?: number }) {
   return (
     <Link
       href={`/item/${listing.id}`}
+      prefetch={false}
       className="glass glass-hover group w-40 shrink-0 overflow-hidden rounded-xl sm:w-44"
     >
       <div className="relative aspect-square overflow-hidden card-photo">
@@ -62,10 +64,10 @@ interface PageProps {
 
 export default async function HomePage({ searchParams }: PageProps) {
   const query = parseListingsParams(await searchParams, "general");
-  const db = await getDb();
-  // 首頁區塊與選單計數走一小時快取；列表只查當前這一頁
+  // 首頁區塊、選單計數、不加篩選的第一頁都走快取（lib/cached-listings.ts）：
+  // 只是進來看一眼的訪客與搜尋引擎不會把休眠中的資料庫叫醒。搜尋、篩選、換排序才直接查
   const [page, facets, sections, pairs] = await Promise.all([
-    queryListingsPage(db, query),
+    getListingsPage(query),
     getCachedFacets("general"),
     getCachedHomeSections(),
     getCachedComparablePairs(),
@@ -99,26 +101,30 @@ export default async function HomePage({ searchParams }: PageProps) {
           同一隻公仔，哪一家最便宜？
         </h1>
         <p className="mt-2 text-xs text-slate-500">
-          收錄 {Object.keys(DISTRIBUTOR_INFO).length} 家代理商、{facets.total.toLocaleString()} 件商品（含已售完） · {lastUpdated} 更新
+          收錄 {Object.keys(DISTRIBUTOR_INFO).length} 家代理商、{facets.total.toLocaleString()} 件商品（含已售完）
+          {/* 只有最近抓到的那一批是這個時間，很多商品更久沒重新確認 */}
+          <span className="block sm:inline">
+            <span className="hidden sm:inline"> · </span>最近一次更新：{lastUpdated}（各商品更新時間不同，以商品頁為準）
+          </span>
         </p>
 
-        {/* 作品快速入口 */}
-        <div className="no-scrollbar mt-4 flex items-center gap-3 overflow-x-auto px-1 pb-2 sm:flex-wrap sm:overflow-visible">
-          {topSeries.map(([name, count]) => (
-            <Link
-              key={name}
-              href={`/?series=${encodeURIComponent(name)}`}
-              className={`chip ${seriesParam === name ? "chip-active" : ""}`}
-            >
-              {name} <span className="chip-count">{count}</span>
+        {/* 作品快速入口。手機是一列橫向捲動（兩側有箭頭），「依作品找」排最前面才看得到 */}
+        <div className="series-row mt-4">
+          <ScrollRow label="作品" className="items-center px-1 pt-0.5 sm:flex-wrap sm:overflow-visible">
+            {topSeries.map(([name, count]) => (
+              <Link
+                key={name}
+                href={`/?series=${encodeURIComponent(name)}`}
+                prefetch={false}
+                className={`chip ${seriesParam === name ? "chip-active" : ""}`}
+              >
+                {name} <span className="chip-count">{count}</span>
+              </Link>
+            ))}
+            <Link href="/finder" prefetch={false} className="chip order-first sm:order-none">
+              依作品找 →
             </Link>
-          ))}
-          <Link
-            href="/finder"
-            className="chip"
-          >
-            不知道名字？用圖片找 →
-          </Link>
+          </ScrollRow>
         </div>
       </header>
 
@@ -151,6 +157,7 @@ export default async function HomePage({ searchParams }: PageProps) {
                     <Link
                       key={`${p.a.id}-${p.b.id}`}
                       href={`/item/${cheap.id}`}
+                      prefetch={false}
                       className="glass glass-hover group flex gap-3 rounded-xl p-3"
                     >
                       <div className="h-20 w-20 shrink-0 overflow-hidden rounded-lg card-photo">

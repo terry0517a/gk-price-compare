@@ -1,16 +1,18 @@
 import SiteHeader from "../site-header";
 import SiteFooter from "../site-footer";
 import FeedbackForm from "./feedback-form";
+import { itemPrefill } from "./form-logic";
 
 export const metadata = { title: "聯絡我們｜GK 比價" };
 
 interface PageProps {
-  searchParams: Promise<{ type?: string }>;
+  searchParams: Promise<{ type?: string; item?: string | string[] }>;
 }
 
 export default async function FeedbackPage({ searchParams }: PageProps) {
-  const { type } = await searchParams;
+  const { type, item } = await searchParams;
   const initialCategory = type === "partnership" ? "partnership" : "issue";
+  const initialMessage = itemPrefill(item);
   return (
     <>
       <SiteHeader />
@@ -34,7 +36,7 @@ export default async function FeedbackPage({ searchParams }: PageProps) {
           </p>
         </header>
 
-        <FeedbackForm initialCategory={initialCategory} />
+        <FeedbackForm key={initialMessage} initialCategory={initialCategory} initialMessage={initialMessage} />
 
         <SiteFooter />
       </main>

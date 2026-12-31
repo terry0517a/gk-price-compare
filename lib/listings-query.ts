@@ -10,6 +10,14 @@ export const PAGE_SIZE = 24;
 // 再往後翻已無實際意義，也避免有人用超大 offset 讓資料庫空轉
 export const MAX_OFFSET = 10000;
 const MAX_Q_LENGTH = 100;
+// /api/listings?ids= 一次最多查幾件（收藏頁分批載入）
+export const IDS_PER_REQUEST = 48;
+
+// 去掉 NUL 等控制字元：PostgreSQL 的文字不接受 NUL，原樣送進去整個查詢會失敗（變成伺服器錯誤）。
+// 這個檔案會被打包進瀏覽器，所以不 import lib/http.ts（那邊有伺服器專用的東西）
+function clean(value: string): string {
+  return value.replace(/[\u0000-\u001F\u007F]/g, " ");
+}
 
 type Params = Record<string, string | string[] | undefined>;
 
@@ -36,10 +44,10 @@ export function parseListingsParams(
   const offset = Math.floor(Number(first(params.offset)));
   return {
     contentRating,
-    q: first(params.q).trim().slice(0, MAX_Q_LENGTH),
-    distributor: first(params.distributor).trim(),
+    q: clean(first(params.q)).trim().slice(0, MAX_Q_LENGTH),
+    distributor: clean(first(params.distributor)).trim().slice(0, 40),
     stock: Object.hasOwn(STOCK_LABELS, stock) ? (stock as StockStatus) : "",
-    series: first(params.series).trim(),
+    series: clean(first(params.series)).trim().slice(0, 60),
     sort: SORTS.find((s) => s === sort) ?? "popular",
     includeUnavailable: first(params.all) === "1",
     offset: Number.isFinite(offset) ? Math.min(Math.max(offset, 0), MAX_OFFSET) : 0,

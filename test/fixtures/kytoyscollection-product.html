@@ -498,7 +498,7 @@
                 <svg width="25px" height="25px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" style="margin: 10px;"><path d="M4 7.00005L10.2 11.65C11.2667 12.45 12.7333 12.45 13.8 11.65L20 7" stroke="#C5C5C5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
                   <rect x="3" y="5" width="18" height="14" rx="2" stroke="#C5C5C5" stroke-width="2" stroke-linecap="round"/>
                 </svg>
-                <input id="emailInput" name="emailInput" type="email"  placeholder="youremail@gmail.com" style="margin:0;box-shadow: none;outline: none;width: 100%;max-width: 300px; height: 43px; border: 0px; border-radius: 5px; " required>
+                <input id="emailInput" name="emailInput" type="email"  placeholder="shop@example.com" style="margin:0;box-shadow: none;outline: none;width: 100%;max-width: 300px; height: 43px; border: 0px; border-radius: 5px; " required>
               </div>
               <button id="submitButton" class="easy_popup-Long" style="width: 100%;max-width: 300px; margin-top: 0px; color: #FFFFFF; font-size: 17px; background: #495BD5;" >
                 Subscribe
@@ -3713,7 +3713,7 @@
       <div class="cart-notification__links">
         <a href="/cart" id="cart-notification-button" class="button button--secondary button--full-width">查看購物車 (<span class="js-content-cart-count">0</span>)</a>
         <form action="/cart" method="post" id="cart-notification-form">
-          <input type="hidden" name="_token" value="sEknMt21OMxszKLNpV22z51TlNC65x5zv4o7wvoS">
+          <input type="hidden" name="_token" value="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx">
           <input type="hidden" name="current_currency" value="TWD">
           <button class="button button--primary button--full-width" name="checkout" value="true">結帳</button>
         </form>
@@ -3866,7 +3866,7 @@ document.getElementById('cart-notification-form').addEventListener('submit',(eve
             "X-Requested-With": "XMLHttpRequest"
           },
           body: JSON.stringify({
-            _token: "sEknMt21OMxszKLNpV22z51TlNC65x5zv4o7wvoS"
+            _token: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
           }),
       })
       .then(response => response.json())

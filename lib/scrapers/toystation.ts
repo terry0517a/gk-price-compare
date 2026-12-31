@@ -1,5 +1,6 @@
 import * as cheerio from "cheerio";
-import { normalizeDescription, normalizeVariants, type ScrapedProduct } from "./types";
+import { findOfferAvailability } from "./jsonld";
+import { NoProductDataError, normalizeDescription, normalizeVariants, type ScrapedProduct } from "./types";
 
 const BASE_URL = "https://www.toystation.com.tw";
 
@@ -22,13 +23,13 @@ export function extractProductUrls(html: string): string[] {
 export function parseProductPage(html: string): ScrapedProduct {
   const match = html.match(/var gtmProducts = (\[[\s\S]*?\]);/);
   if (!match) {
-    throw new Error("Could not find gtmProducts JSON on page");
+    throw new NoProductDataError("Could not find gtmProducts JSON on page");
   }
 
   const variants: Array<{ name?: string; price?: string | number; variant?: string }> =
     JSON.parse(match[1]);
   if (variants.length === 0 || !variants[0].name) {
-    throw new Error("gtmProducts JSON contains no usable variants");
+    throw new NoProductDataError("gtmProducts JSON contains no usable variants");
   }
 
   const prices = variants
@@ -42,10 +43,18 @@ export function parseProductPage(html: string): ScrapedProduct {
   const imageMatch = html.match(/<meta property="og:image" content="([^"]+)"/);
   const descriptionHtml = cheerio.load(html)(".product-description").html();
 
+  // JSON-LD 的庫存與頁面按鈕一致：OutOfStock 的頁面，按鈕是停用的「加入購物車（完售）」
+  let stockStatus: ScrapedProduct["stockStatus"];
+  if (findOfferAvailability(html).includes("OutOfStock")) {
+    stockStatus = "sold_out";
+  } else {
+    stockStatus = name.includes("預購") ? "preorder" : "in_stock";
+  }
+
   return {
     name,
     price: Math.min(...prices),
-    stockStatus: name.includes("預購") ? "preorder" : "in_stock",
+    stockStatus,
     imageUrl: imageMatch ? imageMatch[1] : null,
     description: normalizeDescription(descriptionHtml),
     variants: normalizeVariants(

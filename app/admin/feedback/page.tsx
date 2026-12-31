@@ -18,7 +18,7 @@ export default async function AdminFeedbackPage() {
       <main className="mx-auto max-w-3xl px-4 pb-12 sm:px-6">
         <header className="pb-6 pt-10">
           <p className="overline-label">
-            <Link href="/admin" className="hover:text-sky-300">Admin</Link> / Feedback
+            <Link href="/admin" prefetch={false} className="hover:text-sky-300">Admin</Link> / Feedback
           </p>
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-50">回報信箱</h1>
           <p className="mt-2 text-sm text-slate-400">共 {entries.length} 則（新到舊）。</p>
