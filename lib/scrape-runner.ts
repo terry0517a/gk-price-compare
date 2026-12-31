@@ -8,7 +8,7 @@ import * as gknation from "./scrapers/gknation";
 import * as onegotoys from "./scrapers/onegotoys";
 import * as scctoys from "./scrapers/scctoys";
 import * as jigk from "./scrapers/jigk";
-import { newestByLastmod, parseSitemapEntries, parseSitemapIndex } from "./scrapers/sitemap";
+import { fetchEasystoreIndex, newestByLastmod, parseSitemapEntries, parseSitemapIndex } from "./scrapers/sitemap";
 import {
   isUnlistable,
   isPlaceholderPrice,
@@ -94,9 +94,7 @@ const DISTRIBUTORS: Distributor[] = [
       // sitemap 是索引（27 份）：第 1 份最新、最後幾份是 2025 年的舊補款頁。
       // 以前取「最後兩份」，每天抓到的全是補款賣場（全部被 shouldSkip 跳過），
       // 無人島實際上一整季沒抓到新品。改取最前面兩份，再依 slug 日期取最新一批。
-      const index = await get(
-        "https://theuninhabitedisland.com/sitemap_products.xml?page=1&limit=500",
-      );
+      const index = await fetchEasystoreIndex(get, "https://theuninhabitedisland.com");
       const sheets = uninhabitedisland.newestSheetUrls(index, 2);
       const urls: string[] = [];
       for (const sheet of sheets) {
@@ -161,7 +159,7 @@ export const PRODUCT_PARSERS: Record<string, (html: string) => ScrapedProduct> =
 
 // EasyStore 系：sitemap_products 索引 → 各分頁 → 依 lastmod 取最新 limit 筆商品
 async function easystoreNewestByLastmod(get: Get, origin: string, limit: number): Promise<string[]> {
-  const index = await get(`${origin}/sitemap_products.xml?page=1&limit=500`);
+  const index = await fetchEasystoreIndex(get, origin);
   const sheets = parseSitemapIndex(index);
   const entries = [];
   for (const sheet of sheets) {

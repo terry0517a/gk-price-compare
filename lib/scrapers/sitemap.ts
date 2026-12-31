@@ -35,3 +35,18 @@ export function newestByLastmod(
 export function parseSitemapIndex(xml: string): string[] {
   return [...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)].map((m) => m[1].replace(/&amp;/g, "&"));
 }
+
+// EasyStore 系的商品清單索引。這個檔案是店家即時產生的，偶爾慢到逾時；
+// 帶不帶參數內容相同、各自快取，所以一個抓不到就換另一個，都抓不到才算失敗。
+// 2026-12-31 實測 GK國度：帶參數的 60 秒後回 504，不帶參數的 14 秒就有
+export async function fetchEasystoreIndex(
+  get: (url: string) => Promise<string>,
+  origin: string,
+): Promise<string> {
+  const url = `${origin}/sitemap_products.xml`;
+  try {
+    return await get(url);
+  } catch {
+    return await get(`${url}?page=1&limit=500`);
+  }
+}

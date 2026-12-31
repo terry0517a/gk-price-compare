@@ -13,6 +13,7 @@ import { enrichAndMatch } from "../lib/scrape-runner";
 import { reportShops } from "../lib/scrapers/report";
 import { briefProblems, exitJob, settleShops } from "../lib/job-finish";
 import { ShopSession } from "../lib/scrapers/session";
+import { fetchEasystoreIndex } from "../lib/scrapers/sitemap";
 import * as kytoyscollection from "../lib/scrapers/kytoyscollection";
 import * as toyer from "../lib/scrapers/toyer";
 import * as toystation from "../lib/scrapers/toystation";
@@ -34,7 +35,7 @@ type Get = (url: string) => Promise<string>;
 
 // EasyStore 系：sitemap_products 索引 → 全部商品網址
 async function easystoreAllUrls(get: Get, origin: string): Promise<string[]> {
-  const index = await get(`${origin}/sitemap_products.xml?page=1&limit=500`);
+  const index = await fetchEasystoreIndex(get, origin);
   const sheets = [...index.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
   const urls: string[] = [];
   for (const sheet of sheets) {
