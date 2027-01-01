@@ -23,7 +23,7 @@ on:
       batch:
         description: "補抓：每家本批數量"
         required: false
-        default: "250"
+        default: "2000"
       rescrape_batch:
         description: "重抓：每家本批數量"
         required: false
@@ -41,7 +41,8 @@ jobs:
   backfill:
     if: github.event_name == 'schedule' || inputs.job != 'rescrape'
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    # 補抓最多 240 分鐘就收手（--minutes）；SCC 還有兩萬多件沒收，robots.txt 要求每頁隔 5 秒
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -52,11 +53,11 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           INPUT_DISTRIBUTOR: ${{ inputs.distributor }}
-          INPUT_BATCH: ${{ inputs.batch || '250' }}
+          INPUT_BATCH: ${{ inputs.batch || '2000' }}
           # 後面還有重抓時，整理留給重抓的結尾做一次就好（每次整理都要讀完整個資料庫，吃免費流量）
           RESCRAPE_FOLLOWS: ${{ vars.PRICE_RESCRAPE_ENABLED == 'true' && inputs.job != 'backfill' }}
         run: |
-          ARGS=("--batch=$INPUT_BATCH")
+          ARGS=("--batch=$INPUT_BATCH" "--minutes=240")
           if [ -n "$INPUT_DISTRIBUTOR" ]; then ARGS+=("--distributor=$INPUT_DISTRIBUTOR"); fi
           if [ "$RESCRAPE_FOLLOWS" = "true" ]; then ARGS+=("--skip-enrich"); fi
           npx tsx scripts/backfill-catalog.ts "${ARGS[@]}"

@@ -1,5 +1,5 @@
 // 全目錄回填：把各代理商還沒收錄的商品抓進資料庫（每晚每家一批，各家並行、各自節流），最後統一彙整配對。
-// 用法：npx tsx scripts/backfill-catalog.ts [--distributor=ID] [--batch=250] [--skip-enrich]
+// 用法：npx tsx scripts/backfill-catalog.ts [--distributor=ID] [--batch=2000] [--minutes=240] [--skip-enrich]
 // --skip-enrich：後面緊接著輪替重抓時用，讓重抓的結尾一次整理就好（每次整理都要把全庫讀一遍，吃免費流量）
 import {
   getDb,
@@ -29,7 +29,8 @@ const JOB = "catalog-backfill";
 // Neon 免費方案每個專案 1 GB（官方文件 2026-12-23 版）；留兩成給每天的價格更新與快照
 const MAX_DB_MB = 800;
 const THROTTLE_MS = 1200; // 全量回填用更慢的節流，對店家更禮貌
-const BUDGET_MS = 100 * 60_000;
+const DEFAULT_BATCH = 2000;
+const DEFAULT_MINUTES = 240; // 每家各自計時；SCC 的 robots.txt 要求每頁隔 5 秒，4 小時約抓 2,000 件
 
 type Get = (url: string) => Promise<string>;
 
@@ -113,7 +114,8 @@ const SOURCES: CatalogSource[] = [
 
 async function main() {
   const distArg = process.argv.find((a) => a.startsWith("--distributor="))?.split("=")[1];
-  const batch = Number(process.argv.find((a) => a.startsWith("--batch="))?.split("=")[1] ?? 250);
+  const batch = Number(process.argv.find((a) => a.startsWith("--batch="))?.split("=")[1] ?? DEFAULT_BATCH);
+  const budgetMs = Number(process.argv.find((a) => a.startsWith("--minutes="))?.split("=")[1] ?? DEFAULT_MINUTES) * 60_000;
   const skipEnrich = process.argv.includes("--skip-enrich");
   const sources = distArg ? SOURCES.filter((s) => s.id === distArg) : SOURCES;
   if (sources.length === 0) throw new Error(`未知的代理商：${distArg}`);
@@ -141,7 +143,7 @@ async function main() {
 
   const results = await Promise.all(
     sources.map((source) =>
-      backfillShop(db, new ShopSession(source.id, { throttleMs: THROTTLE_MS, budgetMs: BUDGET_MS }), source, known, batch),
+      backfillShop(db, new ShopSession(source.id, { throttleMs: THROTTLE_MS, budgetMs }), source, known, batch),
     ),
   );
   const shops = results.map((r) => r.stats);
