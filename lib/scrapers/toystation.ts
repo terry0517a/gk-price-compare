@@ -1,21 +1,16 @@
-import * as cheerio from "cheerio";
+import { innerHtmlByClass, linkHrefs } from "./html";
 import { findOfferAvailability } from "./jsonld";
 import { NoProductDataError, normalizeDescription, normalizeVariants, type ScrapedProduct } from "./types";
 
 const BASE_URL = "https://www.toystation.com.tw";
 
 export function extractProductUrls(html: string): string[] {
-  const $ = cheerio.load(html);
   const urls = new Set<string>();
-
-  $('a[href^="/products/"]').each((_, el) => {
-    const href = $(el).attr("href");
-    if (href) {
-      const url = new URL(href, BASE_URL);
-      url.search = "";
-      urls.add(url.toString());
-    }
-  });
+  for (const href of linkHrefs(html, (h) => h.startsWith("/products/"))) {
+    const url = new URL(href, BASE_URL);
+    url.search = "";
+    urls.add(url.toString());
+  }
 
   return [...urls];
 }
@@ -41,7 +36,7 @@ export function parseProductPage(html: string): ScrapedProduct {
 
   const name = variants[0].name;
   const imageMatch = html.match(/<meta property="og:image" content="([^"]+)"/);
-  const descriptionHtml = cheerio.load(html)(".product-description").html();
+  const descriptionHtml = innerHtmlByClass(html, "product-description");
 
   // JSON-LD 的庫存與頁面按鈕一致：OutOfStock 的頁面，按鈕是停用的「加入購物車（完售）」
   let stockStatus: ScrapedProduct["stockStatus"];

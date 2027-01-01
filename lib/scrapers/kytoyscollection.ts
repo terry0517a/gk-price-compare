@@ -1,19 +1,14 @@
-import * as cheerio from "cheerio";
 import { NoProductDataError, normalizeDescription, normalizeVariants, type ScrapedProduct } from "./types";
+import { linkHrefs } from "./html";
 import { metaContent } from "./jsonld";
 
 const BASE_URL = "https://kytoyscollection.easy.co";
 
 export function extractProductUrls(html: string): string[] {
-  const $ = cheerio.load(html);
   const urls = new Set<string>();
-
-  $('a[href*="/products/"]').each((_, el) => {
-    const href = $(el).attr("href");
-    if (href) {
-      urls.add(new URL(href, BASE_URL).toString());
-    }
-  });
+  for (const href of linkHrefs(html, (h) => h.includes("/products/"))) {
+    urls.add(new URL(href, BASE_URL).toString());
+  }
 
   return [...urls];
 }
